@@ -98,4 +98,15 @@ public sealed class GrowthTests(TestHost host)
         var noProfile = await ProductAsync(admin, approver, approved: false);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/v1/products/{noProfile}/growth/generate", null)).StatusCode);
     }
+
+    [Fact]
+    public async Task Results_say_there_is_not_enough_data_yet_instead_of_steering_on_nothing()
+    {
+        var admin = await host.LoginAdminAsync(); var approver = await UserAsync(admin, "Approver");
+        var pid = await ProductAsync(admin, approver);
+        var r = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/products/{pid}/growth/results", Json);
+        Assert.False(r.GetProperty("steering").GetBoolean());
+        Assert.Equal(0, r.GetProperty("measured").GetInt32());
+        Assert.Equal(0, r.GetProperty("best").GetArrayLength());
+    }
 }

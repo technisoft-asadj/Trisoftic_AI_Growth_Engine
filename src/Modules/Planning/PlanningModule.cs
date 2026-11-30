@@ -137,6 +137,7 @@ public static class PlanningModule
         OpsEndpoints.Map(g);
         NewsModule.Map(g);
         GrowthModule.Map(g);
+        ResultsEndpoint.Map(g);
 
         return app;
     }

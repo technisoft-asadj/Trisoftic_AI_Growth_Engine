@@ -66,6 +66,7 @@ public sealed class PlanOps(PlanningDbContext db, IProductKnowledge knowledge, I
         var testLines = await tests.ConcludedSummariesAsync(productId, ct);
         var open = await register.OpenAsync(productId, ct);
         var system = PlanLogic.BuildPlanSystem(k, slotCount, visuals, open); var user = PlanLogic.BuildPlanUser(spec, slotCount, learnings, table.IsEmpty ? null : Leaderboard.ForPrompt(table));
+        if (TopicResults.Rank(await TopicResults.LoadAsync(db, perf, clock, productId, ct)) is { } ranking) user += "\n\n" + TopicResults.ForPrompt(ranking);
         if (testLines.Count > 0) user += "\n\nHOOK TEST RESULTS (small samples: indications, not proof; \"no clear winner\" means the hook types performed alike). You may quote these figures:\n- " + string.Join("\n- ", testLines) + "\n";
         PlanDraft? draft = null; AiResult? last = null; decimal cost = 0; List<string> violations = [];
         try

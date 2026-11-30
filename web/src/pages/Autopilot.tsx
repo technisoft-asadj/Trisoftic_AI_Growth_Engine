@@ -323,6 +323,8 @@ function GrowthCard({ pid }: { pid: string }) {
           {rest.length > 0 && <details><summary className="muted">Done, and earlier days ({rest.length})</summary>
             <ul style={{ listStyle: 'none', padding: 0 }}>{rest.map((t) => <TaskRow key={t.id} t={t} onTick={(done) => tick.mutate({ id: t.id, done })} />)}</ul></details>}
 
+          <GrowthResults pid={pid} />
+
           <h4>Instagram hashtags</h4>
           <p className="muted">{d.tagsPerPost} are added to each Instagram post, a few broad, a few specific and a few local, and the mix changes from post to post. Facebook posts get none.</p>
           {!editing ? (
@@ -345,6 +347,27 @@ function GrowthCard({ pid }: { pid: string }) {
         </>
       )}
     </div>
+  )
+}
+
+interface TopicRow { angle: string; hookType: string | null; reach: number | null; views: number | null; engagements: number | null; onInstagram: boolean }
+interface ResultsData { measured: number; minMeasured: number; steering: boolean; best: TopicRow[]; weakest: TopicRow[]; note: string }
+
+/** Which posts reached the most people. Once enough posts are measured, the planner is told which angles did best and plans more like them. */
+function GrowthResults({ pid }: { pid: string }) {
+  const q = useQuery({ queryKey: ['growth-results', pid], queryFn: () => api.get<ResultsData>(`/api/v1/products/${pid}/growth/results`), refetchInterval: 120000 })
+  const d = q.data
+  if (!d) return null
+  const row = (t: TopicRow, i: number) => <li key={i}>{t.angle} <span className="muted">— reached {t.reach ?? '-'}, views {t.views ?? '-'}{t.onInstagram ? ', with its Instagram copy' : ''}{t.hookType ? `, opened with: ${t.hookType}` : ''}</span></li>
+  return (
+    <>
+      <h4>What reached the most people</h4>
+      {!d.steering
+        ? <p className="muted">{d.measured} of the {d.minMeasured} posts needed have figures so far. Once there are enough, the planner is told which angles reached the most people and plans more like them.</p>
+        : <><p className="muted">The planner is using this ranking when it plans. {d.note}</p>
+          <b>Reached the most</b><ul>{d.best.map(row)}</ul>
+          <b>Reached the fewest</b><ul>{d.weakest.map(row)}</ul></>}
+    </>
   )
 }
 
