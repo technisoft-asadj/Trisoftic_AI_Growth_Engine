@@ -95,12 +95,25 @@ public sealed partial class PageFetcher : IPageFetcher
 
     public async Task<FetchedPage> FetchAsync(string url, CancellationToken ct)
     {
+        var (final, html, charset) = await GetAsync(url, "text/html,application/xhtml+xml,text/plain;q=0.8",
+            type => type.Contains("html", StringComparison.OrdinalIgnoreCase) || type.StartsWith("text/plain", StringComparison.OrdinalIgnoreCase), "That address is not a web page.", "ProfileImport", ct);
+        var (title, text) = PageText.Extract(html);
+        if (text.Length < 80) throw new PageFetchException("The page has almost no readable text (it may need JavaScript to show its content).");
+        return new FetchedPage(final.ToString(), title, text);
+    }
+
+    /// <summary>
+    /// The one safe way this server downloads a page a person named: public addresses only (checked again at connection time), at most three redirects, each also checked, a size cap and a timeout.
+    /// Used for web pages and for news feeds.
+    /// </summary>
+    internal static async Task<(Uri Final, string Text, string? CharSet)> GetAsync(string url, string accept, Func<string, bool> typeAllowed, string wrongKindMessage, string agentSuffix, CancellationToken ct)
+    {
         var uri = UrlGuard.Parse(url) ?? throw new PageFetchException("That is not a public web address (http or https).");
         for (var hop = 0; hop <= MaxRedirects; hop++)
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, uri);
-            req.Headers.UserAgent.ParseAdd("TriSoftic-GrowthEngine-ProfileImport/1.0");
-            req.Headers.Accept.ParseAdd("text/html,application/xhtml+xml,text/plain;q=0.8");
+            req.Headers.UserAgent.ParseAdd($"TriSoftic-GrowthEngine-{agentSuffix}/1.0");
+            req.Headers.Accept.ParseAdd(accept);
             req.Headers.AcceptLanguage.ParseAdd("en");
             HttpResponseMessage res;
             try { res = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct); }
@@ -115,19 +128,32 @@ public sealed partial class PageFetcher : IPageFetcher
                 }
                 if (!res.IsSuccessStatusCode) throw new PageFetchException($"The page answered with an error ({(int)res.StatusCode}).");
                 var type = res.Content.Headers.ContentType?.MediaType ?? "";
-                if (!type.Contains("html", StringComparison.OrdinalIgnoreCase) && !type.StartsWith("text/plain", StringComparison.OrdinalIgnoreCase)) throw new PageFetchException("That address is not a web page.");
+                if (!typeAllowed(type)) throw new PageFetchException(wrongKindMessage);
                 await using var stream = await res.Content.ReadAsStreamAsync(ct);
                 using var buffer = new MemoryStream();
                 var chunk = new byte[16384]; int n;
                 while ((n = await stream.ReadAsync(chunk, ct)) > 0) { buffer.Write(chunk, 0, n); if (buffer.Length > MaxBytes) break; }   // a very large page is read only in part
                 var enc = Encoding.UTF8;
                 try { if (res.Content.Headers.ContentType?.CharSet is { } cs) enc = Encoding.GetEncoding(cs.Trim('"')); } catch (ArgumentException) { }
-                var (title, text) = PageText.Extract(enc.GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
-                if (text.Length < 80) throw new PageFetchException("The page has almost no readable text (it may need JavaScript to show its content).");
-                return new FetchedPage(uri.ToString(), title, text);
+                return (uri, enc.GetString(buffer.GetBuffer(), 0, (int)buffer.Length), res.Content.Headers.ContentType?.CharSet);
             }
         }
         throw new PageFetchException("The page redirects too many times.");
+    }
+}
+
+/// <summary>Reads a news feed (RSS or Atom) through the same safe download as page imports.</summary>
+public sealed class FeedFetcher : IFeedFetcher
+{
+    public async Task<string> FetchAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            var (_, text, _) = await PageFetcher.GetAsync(url, "application/rss+xml,application/atom+xml,application/xml;q=0.9,text/xml;q=0.9,*/*;q=0.5",
+                type => type.Contains("xml", StringComparison.OrdinalIgnoreCase) || type.StartsWith("text/plain", StringComparison.OrdinalIgnoreCase) || type.Contains("rss", StringComparison.OrdinalIgnoreCase), "That address is not a news feed (RSS or Atom).", "NewsFeed", ct);
+            return text;
+        }
+        catch (PageFetchException ex) { throw new FeedFetchException(ex.Message); }
     }
 }
 

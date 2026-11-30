@@ -16,6 +16,7 @@ public static class PortfolioModule
         s.AddScoped<IApprovalSubjectHandler, ProfileApprovalHandler>();
         s.AddScoped<IProductKnowledge, ProductKnowledge>();
         s.AddSingleton<IPageFetcher, PageFetcher>();
+        s.AddSingleton<IFeedFetcher, FeedFetcher>();
         return s;
     }
 

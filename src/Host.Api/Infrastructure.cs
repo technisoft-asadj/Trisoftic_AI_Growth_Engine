@@ -120,6 +120,7 @@ public static class PlatformRegistration
         s.AddBudgetModule(c);
         s.AddLinksModule(c);
         s.AddPlanningModule(c);
+        s.AddNewsAwareKnowledge();   // recent saved news articles reach the planner, the writer and the reviewer as dated facts
         return s;
     }
 

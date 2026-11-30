@@ -182,3 +182,15 @@ public sealed class FakePageFetcher : TriSoftic.GrowthEngine.Modules.Portfolio.I
         return Task.FromResult(Page ?? throw new InvalidOperationException("No page scripted"));
     }
 }
+
+/// <summary>Feeds by address. An address in <see cref="Failing"/> cannot be reached.</summary>
+public sealed class FakeFeedFetcher : TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.IFeedFetcher
+{
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Feeds = new();
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Failing = new();
+    public Task<string> FetchAsync(string url, CancellationToken ct)
+    {
+        if (Failing.ContainsKey(url)) throw new TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.FeedFetchException("The page could not be reached.");
+        return Task.FromResult(Feeds.TryGetValue(url, out var x) ? x : throw new TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.FeedFetchException("That address is not a news feed (RSS or Atom)."));
+    }
+}

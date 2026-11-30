@@ -122,6 +122,7 @@ function Panel({ pid }: { pid: string }) {
 
       <OwnerOps pid={pid} />
 
+      <NewsFeeds pid={pid} />
       <LinkClicks pid={pid} />
 
       <Learnings pid={pid} />
@@ -216,6 +217,65 @@ function OwnerOps({ pid }: { pid: string }) {
 
 interface LinkRowData { id: string; code: string; shortUrl?: string | null; destination: string; label?: string | null; channel: string; contentItemId?: string | null; createdAt: string; clicks: number; unique: number; lastClickAt?: string | null }
 interface LinkReport { days: number; totalClicks: number; totalUnique: number; note: string; byPost: { contentItemId: string; clicks: number; unique: number; lastClickAt?: string | null; links: LinkRowData[] }[]; byDay: { day: string; clicks: number }[]; loose: LinkRowData[] }
+
+interface NewsData {
+  sources: { id: string; name: string; url: string; enabled: boolean; lastFetchedAt?: string | null; lastError?: string | null }[]
+  items: { id: string; title: string; publisher: string; url: string; publishedAt: string }[]
+  usedByAi: number; maxAgeDays: number; suggested: { name: string; url: string }[]
+}
+
+/** The news feeds this product follows. The AI may write news posts only about the saved articles shown here; it never searches the web or guesses. */
+function NewsFeeds({ pid }: { pid: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['news', pid], queryFn: () => api.get<NewsData>(`/api/v1/products/${pid}/news`), refetchInterval: 60000 })
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['news', pid] })
+  const [name, setName] = useState(''); const [url, setUrl] = useState('')
+  const add = useMutation({ mutationFn: () => api.post(`/api/v1/products/${pid}/news/sources`, { name, url }), onSuccess: () => { setName(''); setUrl(''); refresh() } })
+  const addSuggested = useMutation({ mutationFn: () => api.post(`/api/v1/products/${pid}/news/sources/suggested`), onSuccess: refresh })
+  const remove = useMutation({ mutationFn: (id: string) => api.del(`/api/v1/products/${pid}/news/sources/${id}`), onSuccess: refresh })
+  const fetchNow = useMutation({ mutationFn: () => api.post<{ added: number }>(`/api/v1/products/${pid}/news/refresh`), onSuccess: refresh })
+  const d = q.data
+  return (
+    <div className="card">
+      <h3>News feeds</h3>
+      <p className="muted">For news and event posts. The autopilot reads these feeds every few hours and saves each article's headline, publisher, date and link. The AI may write about an article only from what is saved here, names the publisher and links to the original. Articles older than {d?.maxAgeDays ?? 10} days are not used.</p>
+      {d && d.sources.length === 0 && <p className="muted">No feeds yet, so there are no news posts.</p>}
+      {d && d.sources.length > 0 && (
+        <table>
+          <thead><tr><th>Source</th><th>Last read</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {d.sources.map((s) => (
+              <tr key={s.id}>
+                <td>{s.name}<div className="muted" style={{ fontSize: '0.8em' }}>{s.url}</div></td>
+                <td>{s.lastFetchedAt ? new Date(s.lastFetchedAt).toLocaleString() : 'not yet'}</td>
+                <td>{s.lastError ? <span className="muted">{s.lastError}</span> : s.lastFetchedAt ? 'ok' : '-'}</td>
+                <td><button type="button" className="link" onClick={() => remove.mutate(s.id)} disabled={remove.isPending}>remove</button></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="row">
+        {d && d.suggested.length > 0 && <button type="button" className="secondary" onClick={() => addSuggested.mutate()} disabled={addSuggested.isPending}>Add the {d.suggested.length} suggested tech feeds</button>}
+        {d && d.sources.length > 0 && <button type="button" className="secondary" onClick={() => fetchNow.mutate()} disabled={fetchNow.isPending}>{fetchNow.isPending ? 'Reading…' : 'Read the feeds now'}</button>}
+      </div>
+      {fetchNow.data && <p className="muted">{fetchNow.data.added} new article(s) saved.</p>}
+      {err(add.error ?? addSuggested.error ?? remove.error ?? fetchNow.error) && <p className="error" role="alert">{err(add.error ?? addSuggested.error ?? remove.error ?? fetchNow.error)}</p>}
+      <h4>Add a feed</h4>
+      <form className="row" onSubmit={(e: FormEvent) => { e.preventDefault(); add.mutate() }}>
+        <label>Name (shown as the publisher)<input required value={name} onChange={(e) => setName(e.target.value)} placeholder="TechCrunch" /></label>
+        <label style={{ flex: 2 }}>Feed address (RSS or Atom)<input type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://techcrunch.com/feed/" /></label>
+        <button type="submit" className="secondary" disabled={add.isPending || name.length < 1 || url.length < 10}>Add feed</button>
+      </form>
+      {d && d.items.length > 0 && (
+        <>
+          <h4>Recent articles the AI can use ({d.usedByAi})</h4>
+          <ul>{d.items.slice(0, 12).map((i) => <li key={i.id}><a href={i.url} target="_blank" rel="noreferrer">{i.title}</a> <span className="muted">— {i.publisher}, {new Date(i.publishedAt).toLocaleDateString()}</span></li>)}</ul>
+        </>
+      )}
+    </div>
+  )
+}
 
 /** Clicks on the short links in posts, per post. A click is someone opening the link; this is not an install count. */
 function LinkClicks({ pid }: { pid: string }) {

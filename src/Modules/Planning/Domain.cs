@@ -205,6 +205,8 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
     public DbSet<OwnerAlert> Alerts => Set<OwnerAlert>();
     public DbSet<InstagramMirror> Mirrors => Set<InstagramMirror>();
     public DbSet<OwnerDigest> Digests => Set<OwnerDigest>();
+    public DbSet<NewsSource> NewsSources => Set<NewsSource>();
+    public DbSet<NewsItem> NewsItems => Set<NewsItem>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -240,6 +242,18 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
             e.ToTable("owner_alerts"); e.HasKey(x => x.Id);
             e.Property(x => x.Key).HasMaxLength(200); e.Property(x => x.Severity).HasMaxLength(10); e.Property(x => x.Message).HasMaxLength(1000);
             e.HasIndex(x => new { x.ProductId, x.ResolvedAt });
+        });
+        b.Entity<NewsSource>(e =>
+        {
+            e.ToTable("news_sources"); e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(80); e.Property(x => x.Url).HasMaxLength(500); e.Property(x => x.LastError).HasMaxLength(300);
+            e.HasIndex(x => new { x.ProductId, x.Url }).IsUnique();
+        });
+        b.Entity<NewsItem>(e =>
+        {
+            e.ToTable("news_items"); e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(200); e.Property(x => x.Url).HasMaxLength(500); e.Property(x => x.Publisher).HasMaxLength(80); e.Property(x => x.Summary).HasMaxLength(300);
+            e.HasIndex(x => new { x.ProductId, x.Url }).IsUnique(); e.HasIndex(x => new { x.ProductId, x.PublishedAt });
         });
         b.Entity<OwnerDigest>(e =>
         {

@@ -20,7 +20,7 @@ public sealed record AutopilotReport(IReadOnlyList<string> Notes);
 /// when a plan ends. It only touches plans it created itself. Anything the reviewer is unsure about, or that keeps failing, is left for a person (the "Needs you" list).
 /// </summary>
 public sealed class AutopilotEngine(PlanningDbContext db, PlanOps ops, IProductKnowledge knowledge, IAiGenerator ai, IContentCatalog catalog, IContentPublishSource source,
-    IAgentApprovals agent, HookTestService tests, IAssetCatalog assetCatalog, IImageMaker maker, IPauseSwitch pause, IClock clock, IAuditWriter audit, ITrackedLinks links, InstagramMirrorService mirror)
+    IAgentApprovals agent, HookTestService tests, IAssetCatalog assetCatalog, IImageMaker maker, IPauseSwitch pause, IClock clock, IAuditWriter audit, ITrackedLinks links, InstagramMirrorService mirror, NewsService news)
 {
     public const int MaxAttempts = 3;
     private const int MaxDraftsPerRun = 5;
@@ -37,6 +37,9 @@ public sealed class AutopilotEngine(PlanningDbContext db, PlanOps ops, IProductK
             else if (await pause.IsPausedAsync(PauseScope.Publishing, ct)) notes.Add("Publishing is paused, so the autopilot is holding.");
             else
             {
+                // followed news feeds are read first, so this run plans and writes with today's articles
+                try { if (await news.RefreshAsync(productId, force: false, ct) is > 0 and var fresh) notes.Add($"Saved {fresh} new news article(s)."); db.ChangeTracker.Clear(); }
+                catch (Exception ex) when (ex is not OperationCanceledException and not AiException) { notes.Add("News feeds could not be read this time."); db.ChangeTracker.Clear(); }
                 var k = await knowledge.GetApprovedAsync(productId, ct);
                 if (k is null) notes.Add("The product has no approved profile.");
                 else
