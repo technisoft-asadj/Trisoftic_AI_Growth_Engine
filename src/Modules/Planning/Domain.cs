@@ -207,6 +207,8 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
     public DbSet<OwnerDigest> Digests => Set<OwnerDigest>();
     public DbSet<NewsSource> NewsSources => Set<NewsSource>();
     public DbSet<NewsItem> NewsItems => Set<NewsItem>();
+    public DbSet<GrowthPlaybook> GrowthPlaybooks => Set<GrowthPlaybook>();
+    public DbSet<GrowthTask> GrowthTasks => Set<GrowthTask>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -234,7 +236,7 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
         b.Entity<InstagramMirror>(e =>
         {
             e.ToTable("instagram_mirrors"); e.HasKey(x => x.Id);
-            e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.Note).HasMaxLength(1000);
+            e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.Note).HasMaxLength(1000); e.Property(x => x.Hashtags).HasMaxLength(400);
             e.HasIndex(x => x.SourceItemId).IsUnique(); e.HasIndex(x => x.ProductId);
         });
         b.Entity<OwnerAlert>(e =>
@@ -254,6 +256,19 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
             e.ToTable("news_items"); e.HasKey(x => x.Id);
             e.Property(x => x.Title).HasMaxLength(200); e.Property(x => x.Url).HasMaxLength(500); e.Property(x => x.Publisher).HasMaxLength(80); e.Property(x => x.Summary).HasMaxLength(300);
             e.HasIndex(x => new { x.ProductId, x.Url }).IsUnique(); e.HasIndex(x => new { x.ProductId, x.PublishedAt });
+        });
+        b.Entity<GrowthPlaybook>(e =>
+        {
+            e.ToTable("growth_playbooks"); e.HasKey(x => x.Id);
+            e.Property(x => x.HashtagsJson).HasColumnType("jsonb"); e.Property(x => x.KeywordsJson).HasColumnType("jsonb"); e.Property(x => x.CommunitiesJson).HasColumnType("jsonb");
+            e.Property(x => x.Model).HasMaxLength(80);
+            e.HasIndex(x => x.ProductId).IsUnique();
+        });
+        b.Entity<GrowthTask>(e =>
+        {
+            e.ToTable("growth_tasks"); e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasMaxLength(30); e.Property(x => x.Title).HasMaxLength(300); e.Property(x => x.Detail).HasMaxLength(1500); e.Property(x => x.Draft).HasMaxLength(400);
+            e.HasIndex(x => new { x.ProductId, x.Day });
         });
         b.Entity<OwnerDigest>(e =>
         {

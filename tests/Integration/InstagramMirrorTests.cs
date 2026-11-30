@@ -125,6 +125,33 @@ public sealed class InstagramMirrorTests(TestHost host)
     }
 
     [Fact]
+    public async Task The_Instagram_copy_gets_a_rotating_handful_of_the_playbook_hashtags_and_Facebook_gets_none()
+    {
+        var admin = await host.LoginAdminAsync(); var approver = await UserAsync(admin, "Approver");
+        var pid = await ProductAsync(admin, approver, withInstagram: true);
+        await UploadPictureAsync(admin, pid);
+        (await SetAsync(admin, pid, alsoInstagram: true)).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/v1/products/{pid}/growth/hashtags", new
+        {
+            core = new[] { "#Pharmacy", "#Retail", "#Software" }, niche = new[] { "#PharmacyPOS", "#Inventory", "#BillingSoftware", "#OfflinePOS", "#ShopTech" }, local = new[] { "#Pakistan", "#Lahore" },
+        })).EnsureSuccessStatusCode();
+
+        Script(PlanJson("image"), PostJson(), Approve1);
+        var run = await RunAsync(admin, pid);
+        Assert.Contains("Approved an Instagram copy", run); Assert.Contains("Scheduled 1 Instagram post(s)", run);   // eight tags pass the Instagram check (the Facebook limit is five)
+
+        var items = await ItemsAsync(admin, pid);
+        var fb = items.Single(i => i.GetProperty("channel").GetString() != "Instagram" && i.GetProperty("status").GetString() != "Cancelled");
+        var ig = items.Single(i => i.GetProperty("channel").GetString() == "Instagram");
+        var fbBody = (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/content/{fb.GetProperty("id").GetGuid()}", Json)).GetProperty("current").GetProperty("body").GetString()!;
+        var igBody = (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/content/{ig.GetProperty("id").GetGuid()}", Json)).GetProperty("current").GetProperty("body").GetString()!;
+        Assert.DoesNotContain("#", fbBody);
+        var tags = System.Text.RegularExpressions.Regex.Matches(igBody, @"#\w+").Select(m => m.Value).ToList();
+        Assert.Equal(TriSoftic.GrowthEngine.Modules.Planning.GrowthLogic.TagsPerPost, tags.Count);
+        Assert.StartsWith(fbBody.Replace(System.Text.RegularExpressions.Regex.Match(fbBody, @"https://app\.test/r/\w+").Value, TriSoftic.GrowthEngine.Modules.Planning.InstagramMirrorService.BioLinkText), igBody);
+    }
+
+    [Fact]
     public async Task A_post_with_no_picture_or_video_is_skipped_with_a_reason_and_not_retried()
     {
         var admin = await host.LoginAdminAsync(); var approver = await UserAsync(admin, "Approver");

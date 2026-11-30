@@ -20,6 +20,8 @@ public sealed class InstagramMirror : IOrganizationScoped
     /// <summary>Created (the copy exists) or Skipped (it was not made, see Note).</summary>
     public string Status { get; set; } = "Created";
     public string? Note { get; set; }
+    /// <summary>The hashtags added to this copy, so later reviews can compare how they did.</summary>
+    public string? Hashtags { get; set; }
     public DateTimeOffset? ScheduledFor { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
@@ -29,7 +31,7 @@ public sealed class InstagramMirror : IOrganizationScoped
 /// and schedule it an hour after the Facebook post. The copy gets its own tracked link so Instagram clicks are counted separately.
 /// </summary>
 public sealed class InstagramMirrorService(PlanningDbContext db, IContentPublishSource source, IContentPlanner content, IContentCatalog catalog, ITrackedLinks links, IChannelHealth channels,
-    IAgentApprovals agent, IAssetCatalog assets, IProductKnowledge knowledge, IClock clock, IAuditWriter audit)
+    IAgentApprovals agent, IAssetCatalog assets, IProductKnowledge knowledge, GrowthService growth, IClock clock, IAuditWriter audit)
 {
     public const string ChannelName = "Instagram";
     /// <summary>What replaces a tracked link in the Instagram copy of a post (Instagram does not make caption links tappable).</summary>
@@ -79,6 +81,10 @@ public sealed class InstagramMirrorService(PlanningDbContext db, IContentPublish
             foreach (var url in AutopilotGates.UrlsIn(body).Distinct(StringComparer.OrdinalIgnoreCase))
                 if ((await links.OwnShortUrlsAsync(s.ProductId, [url], ct)).Contains(url)) body = body.Replace(url, BioLinkText, StringComparison.OrdinalIgnoreCase);
 
+            // hashtags belong on Instagram, not Facebook: a rotating handful from the product's playbook, never one the text already has
+            var tags = body.Length < 1800 ? await growth.TagsForAsync(s.ProductId, body, slot.ScheduledFor.DayOfYear * 24 + slot.ScheduledFor.Hour, ct) : [];
+            if (tags.Count > 0) { body = body.TrimEnd() + "\n\n" + string.Join(' ', tags); row.Hashtags = string.Join(' ', tags); }
+
             var title = c.Title.Length > 180 ? c.Title[..180] : c.Title;
             var itemId = await content.CreateAsync(new NewContent(s.ProductId, $"{title} (Instagram)", ChannelName, format, null, body, null, media.Select(m => m.Id).ToList(), slot.HookType), ct);
             await links.AttachAsync(linkIds, itemId, ct);
@@ -108,7 +114,7 @@ public sealed class InstagramMirrorService(PlanningDbContext db, IContentPublish
             if (handled.Any(h => h.ContentItemId == itemId && h.Version == p.SubjectVersion)) continue;
             var c = await source.GetAsync(itemId, p.SubjectVersion, ct);
             if (c is null || c.Status != "InReview" || c.CurrentVersion != p.SubjectVersion) continue;
-            var gates = AutopilotGates.Check(c.Body, k, recent.Where(b => b != c.Body).ToList(), await links.OwnShortUrlsAsync(s.ProductId, AutopilotGates.UrlsIn(c.Body), ct));
+            var gates = AutopilotGates.Check(c.Body, k, recent.Where(b => b != c.Body).ToList(), await links.OwnShortUrlsAsync(s.ProductId, AutopilotGates.UrlsIn(c.Body), ct), GrowthLogic.InstagramHashtagCap);
             var media = c.AssetIds is { Count: > 0 } ids ? await assets.GetAsync(ids, ct) : [];
             gates.AddRange(AutopilotGates.CheckMedia(c.Format, media, s.ProductId, clock.UtcNow, c.Body, null, null, ChannelName));
             var checks = gates.Select(g => new { g.Name, g.Passed, g.Detail }).Cast<object>().ToList();

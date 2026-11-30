@@ -62,7 +62,7 @@ public static class AutopilotGates
     /// <summary>The addresses in a text, as the checks read them.</summary>
     public static List<string> UrlsIn(string text) => [.. Url.Matches(text ?? "").Select(m => m.Value.TrimEnd('.', ',', ';', '!', '?'))];
 
-    public static List<GateResult> Check(string body, ApprovedKnowledge k, IReadOnlyList<string> recentBodies, IReadOnlySet<string>? ownShortUrls = null)
+    public static List<GateResult> Check(string body, ApprovedKnowledge k, IReadOnlyList<string> recentBodies, IReadOnlySet<string>? ownShortUrls = null, int maxHashtags = 5)
     {
         var g = new List<GateResult>();
         void Add(string name, bool ok, string detail) => g.Add(new GateResult(name, ok, ok ? "ok" : detail));
@@ -93,7 +93,7 @@ public static class AutopilotGates
 
         Add("no tagging of people", !Mention.IsMatch(text), "Tags or mentions someone.");
         var letters = text.Count(char.IsLetter);
-        Add("not shouting", Hashtag.Matches(text).Count <= 5 && (letters < 20 || text.Count(char.IsUpper) / (double)letters <= 0.5), "Too many hashtags (over 5) or mostly capital letters.");
+        Add("not shouting", Hashtag.Matches(text).Count <= maxHashtags && (letters < 20 || text.Count(char.IsUpper) / (double)letters <= 0.5), $"Too many hashtags (over {maxHashtags}) or mostly capital letters.");
 
         var dup = recentBodies.Select(b => (b, s: Similarity(text, b))).OrderByDescending(x => x.s).FirstOrDefault();
         Add("not a repeat", dup.b is null || dup.s < DuplicateSimilarity, $"Very similar to a recent post ({(int)(dup.s * 100)}% of the same words).");

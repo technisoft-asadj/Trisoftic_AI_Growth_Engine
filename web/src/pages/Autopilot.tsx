@@ -122,6 +122,7 @@ function Panel({ pid }: { pid: string }) {
 
       <OwnerOps pid={pid} />
 
+      <GrowthCard pid={pid} />
       <NewsFeeds pid={pid} />
       <LinkClicks pid={pid} />
 
@@ -274,6 +275,88 @@ function NewsFeeds({ pid }: { pid: string }) {
         </>
       )}
     </div>
+  )
+}
+
+interface GrowthTaskView { id: string; day: string; kind: string; title: string; detail: string; draft: string | null; done: boolean }
+interface GrowthData {
+  generatedAt: string | null; edited: boolean; tagsPerPost: number
+  hashtags: { core: string[]; niche: string[]; local: string[] }
+  keywords: string[]
+  communities: { kind: string; name: string; searchTerm: string; why: string; howToEngage: string; sampleComment: string | null }[]
+  tasks: GrowthTaskView[]
+}
+
+/** Hashtags for Instagram, search keywords, community ideas and a daily to-do list. Meta does not let a tool join groups or invite people, so a person does those. */
+function GrowthCard({ pid }: { pid: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['growth', pid], queryFn: () => api.get<GrowthData>(`/api/v1/products/${pid}/growth`), refetchInterval: 60000 })
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['growth', pid] })
+  const generate = useMutation({ mutationFn: () => api.post(`/api/v1/products/${pid}/growth/generate`), onSuccess: refresh })
+  const tick = useMutation({ mutationFn: (v: { id: string; done: boolean }) => api.post(`/api/v1/products/${pid}/growth/tasks/${v.id}/done`, { done: v.done }), onSuccess: refresh })
+  const [editing, setEditing] = useState(false); const [core, setCore] = useState(''); const [niche, setNiche] = useState(''); const [local, setLocal] = useState('')
+  const split = (t: string) => t.split(/[s,]+/).filter(Boolean)
+  const save = useMutation({ mutationFn: () => api.put(`/api/v1/products/${pid}/growth/hashtags`, { core: split(core), niche: split(niche), local: split(local) }), onSuccess: () => { setEditing(false); refresh() } })
+  const d = q.data
+  const startEdit = () => { if (!d) return; setCore(d.hashtags.core.join(' ')); setNiche(d.hashtags.niche.join(' ')); setLocal(d.hashtags.local.join(' ')); setEditing(true) }
+  const today = d?.tasks[0]?.day
+  const open = d?.tasks.filter((t) => !t.done && t.day === today) ?? []
+  const rest = d?.tasks.filter((t) => t.done || t.day !== today) ?? []
+  return (
+    <div className="card">
+      <h3>Growth</h3>
+      <p className="muted">Ideas for getting more followers. The AI suggests hashtags, search phrases and kinds of communities from the verified profile. It cannot see live trends and cannot check that a community exists, so treat them as starting points. Facebook and Instagram do not let a tool join groups or invite people, so those are tasks for a person, listed below.</p>
+      {d && !d.generatedAt && <p className="muted">No growth ideas yet.</p>}
+      <div className="row">
+        <button type="button" className="secondary" onClick={() => generate.mutate()} disabled={generate.isPending}>{generate.isPending ? 'Thinking…' : d?.generatedAt ? 'Refresh the ideas' : 'Create the growth ideas'}</button>
+        {d?.generatedAt && <span className="muted">Made {new Date(d.generatedAt).toLocaleDateString()}{d.edited ? ', hashtags edited by a person' : ''}; refreshed every {14} days.</span>}
+      </div>
+      {err(generate.error ?? tick.error ?? save.error) && <p className="error" role="alert">{err(generate.error ?? tick.error ?? save.error)}</p>}
+
+      {d?.generatedAt && (
+        <>
+          <h4>Today's tasks</h4>
+          {open.length === 0 && <p className="muted">Nothing left for today.</p>}
+          <ul style={{ listStyle: 'none', padding: 0 }}>
+            {open.map((t) => <TaskRow key={t.id} t={t} onTick={(done) => tick.mutate({ id: t.id, done })} />)}
+          </ul>
+          {rest.length > 0 && <details><summary className="muted">Done, and earlier days ({rest.length})</summary>
+            <ul style={{ listStyle: 'none', padding: 0 }}>{rest.map((t) => <TaskRow key={t.id} t={t} onTick={(done) => tick.mutate({ id: t.id, done })} />)}</ul></details>}
+
+          <h4>Instagram hashtags</h4>
+          <p className="muted">{d.tagsPerPost} are added to each Instagram post, a few broad, a few specific and a few local, and the mix changes from post to post. Facebook posts get none.</p>
+          {!editing ? (
+            <>
+              <p><b>Broad:</b> {d.hashtags.core.join(' ') || '-'}</p>
+              <p><b>Specific:</b> {d.hashtags.niche.join(' ') || '-'}</p>
+              <p><b>Local:</b> {d.hashtags.local.join(' ') || '-'}</p>
+              <button type="button" className="secondary" onClick={startEdit}>Edit the hashtags</button>
+            </>
+          ) : (
+            <form onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate() }}>
+              <label>Broad<textarea rows={2} value={core} onChange={(e) => setCore(e.target.value)} /></label>
+              <label>Specific<textarea rows={3} value={niche} onChange={(e) => setNiche(e.target.value)} /></label>
+              <label>Local<textarea rows={2} value={local} onChange={(e) => setLocal(e.target.value)} /></label>
+              <div className="row"><button type="submit" disabled={save.isPending}>Save</button><button type="button" className="secondary" onClick={() => setEditing(false)}>Cancel</button></div>
+            </form>
+          )}
+
+          {d.keywords.length > 0 && <><h4>Search phrases customers may use</h4><p>{d.keywords.join(' · ')}</p></>}
+        </>
+      )}
+    </div>
+  )
+}
+
+function TaskRow({ t, onTick }: { t: GrowthTaskView; onTick: (done: boolean) => void }) {
+  return (
+    <li style={{ marginBottom: '0.8em' }}>
+      <label style={{ display: 'flex', gap: '0.5em', alignItems: 'flex-start' }}>
+        <input type="checkbox" checked={t.done} onChange={(e) => onTick(e.target.checked)} />
+        <span><b>{t.title}</b> <span className="muted">({t.day})</span><br /><span className="muted">{t.detail}</span>
+          {t.draft && <><br /><i>Draft you can paste:</i> “{t.draft}”</>}</span>
+      </label>
+    </li>
   )
 }
 
