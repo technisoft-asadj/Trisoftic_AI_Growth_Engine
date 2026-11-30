@@ -44,7 +44,7 @@ public sealed class NewsFeedTests(TestHost host)
 
     private string Feed(params (string Title, string Url, DateTimeOffset At)[] items)
         => "<rss version=\"2.0\"><channel><title>t</title>" + string.Concat(items.Select(i =>
-            $"<item><title>{i.Title}</title><link>{i.Url}</link><description>A short description of {i.Title} that is long enough to be kept.</description><pubDate>{i.At.ToString("R")}</pubDate></item>")) + "</channel></rss>";
+            $"<item><title>{i.Title}</title><link>{i.Url}</link><description>A short description of {i.Title} that is long enough to be kept.</description><pubDate>{i.At.ToString("ddd, dd MMM yyyy HH:mm:ss zzz", System.Globalization.CultureInfo.InvariantCulture)}</pubDate></item>")) + "</channel></rss>";
 
     [Fact]
     public async Task Sources_are_chosen_by_a_person_refreshed_without_duplicates_and_a_broken_feed_does_not_stop_the_others()
@@ -53,7 +53,8 @@ public sealed class NewsFeedTests(TestHost host)
         var pid = await ProductAsync(admin, approver);
         var good = $"https://feed.test/{Uniq()}.xml"; var broken = $"https://broken.test/{Uniq()}.xml";
         var now = Clock.UtcNow;
-        FakeFeedFetcher.Feeds[good] = Feed(("First story", "https://good.test/1", now.AddHours(-3)), ("Second story", "https://good.test/2", now.AddHours(-2)));
+        // real feeds carry local offsets such as -05:00; PostgreSQL only accepts UTC
+        FakeFeedFetcher.Feeds[good] = Feed(("First story", "https://good.test/1", now.AddHours(-3).ToOffset(TimeSpan.FromHours(-5))), ("Second story", "https://good.test/2", now.AddHours(-2).ToOffset(TimeSpan.FromHours(2))));
         FakeFeedFetcher.Failing[broken] = true;
 
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/v1/products/{pid}/news/sources", new { name = "", url = good })).StatusCode);

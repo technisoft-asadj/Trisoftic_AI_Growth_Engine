@@ -136,7 +136,7 @@ public sealed class NewsService(PlanningDbContext db, IFeedFetcher fetcher, IClo
                 foreach (var e in entries.Where(e => !known.Contains(e.Url)))
                 {
                     var at = e.Published is { } p && p <= now.AddHours(1) ? p : now;     // a date in the future is not believed
-                    db.NewsItems.Add(new NewsItem { ProductId = productId, SourceId = s.Id, Title = e.Title, Url = e.Url, Publisher = s.Name, Summary = e.Summary, PublishedAt = at, FetchedAt = now });
+                    db.NewsItems.Add(new NewsItem { ProductId = productId, SourceId = s.Id, Title = e.Title, Url = e.Url, Publisher = s.Name, Summary = e.Summary, PublishedAt = at.ToUniversalTime(), FetchedAt = now });
                     added++;
                 }
                 s.LastError = entries.Count == 0 ? "The feed had no readable articles." : null;
