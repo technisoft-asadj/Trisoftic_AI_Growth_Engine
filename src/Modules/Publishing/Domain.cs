@@ -155,6 +155,8 @@ public sealed class PublishingDbContext(DbContextOptions<PublishingDbContext> op
     public DbSet<PostMetricSnapshot> Snapshots => Set<PostMetricSnapshot>();
     public DbSet<PageFigure> PageFigures => Set<PageFigure>();
     public DbSet<PostComment> Comments => Set<PostComment>();
+    public DbSet<BoostSettings> BoostSettings => Set<BoostSettings>();
+    public DbSet<Boost> Boosts => Set<Boost>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -207,6 +209,19 @@ public sealed class PublishingDbContext(DbContextOptions<PublishingDbContext> op
             e.Property(x => x.ProviderReplyId).HasMaxLength(300); e.Property(x => x.Error).HasMaxLength(600);
             e.HasIndex(x => new { x.AccountId, x.ProviderCommentId }).IsUnique();
             e.HasIndex(x => new { x.ProductId, x.Status, x.CommentedAt });
+        });
+        b.Entity<BoostSettings>(e =>
+        {
+            e.ToTable("boost_settings"); e.HasKey(x => x.Id);
+            e.Property(x => x.AdAccountId).HasMaxLength(30); e.Property(x => x.Countries).HasMaxLength(60); e.Property(x => x.Currency).HasMaxLength(10); e.Property(x => x.LastError).HasMaxLength(600);
+            e.HasIndex(x => x.ProductId).IsUnique();
+        });
+        b.Entity<Boost>(e =>
+        {
+            e.ToTable("boosts"); e.HasKey(x => x.Id);
+            e.Property(x => x.ProviderPostId).HasMaxLength(300); e.Property(x => x.AdAccountId).HasMaxLength(30); e.Property(x => x.CampaignId).HasMaxLength(40); e.Property(x => x.AdSetId).HasMaxLength(40); e.Property(x => x.AdId).HasMaxLength(40);
+            e.Property(x => x.Currency).HasMaxLength(10); e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.Note).HasMaxLength(1000);
+            e.HasIndex(x => new { x.ProductId, x.Status }); e.HasIndex(x => x.PublishedPostId);
         });
         b.Entity<PendingConnection>(e =>
         {

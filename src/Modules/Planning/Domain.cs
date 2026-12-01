@@ -208,6 +208,7 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
     public DbSet<NewsSource> NewsSources => Set<NewsSource>();
     public DbSet<NewsItem> NewsItems => Set<NewsItem>();
     public DbSet<GrowthPlaybook> GrowthPlaybooks => Set<GrowthPlaybook>();
+    public DbSet<PlayListing> PlayListings => Set<PlayListing>();
     public DbSet<GrowthTask> GrowthTasks => Set<GrowthTask>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -262,6 +263,14 @@ public sealed class PlanningDbContext(DbContextOptions<PlanningDbContext> option
             e.ToTable("growth_playbooks"); e.HasKey(x => x.Id);
             e.Property(x => x.HashtagsJson).HasColumnType("jsonb"); e.Property(x => x.KeywordsJson).HasColumnType("jsonb"); e.Property(x => x.CommunitiesJson).HasColumnType("jsonb");
             e.Property(x => x.Model).HasMaxLength(80);
+            e.HasIndex(x => x.ProductId).IsUnique();
+        });
+        b.Entity<PlayListing>(e =>
+        {
+            e.ToTable("play_listings"); e.HasKey(x => x.Id);
+            e.Property(x => x.PackageName).HasMaxLength(200); e.Property(x => x.Language).HasMaxLength(12); e.Property(x => x.Title).HasMaxLength(100); e.Property(x => x.ShortDescription).HasMaxLength(200);
+            e.Property(x => x.FullDescription).HasMaxLength(5000); e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.Note).HasMaxLength(1000); e.Property(x => x.Model).HasMaxLength(80);
+            e.Property(x => x.PreviousJson).HasColumnType("jsonb");
             e.HasIndex(x => x.ProductId).IsUnique();
         });
         b.Entity<GrowthTask>(e =>

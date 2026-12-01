@@ -123,6 +123,8 @@ function Panel({ pid }: { pid: string }) {
       <OwnerOps pid={pid} />
 
       <GrowthCard pid={pid} />
+      <PlayListingCard pid={pid} />
+      <BoostCard pid={pid} />
       <NewsFeeds pid={pid} />
       <LinkClicks pid={pid} />
 
@@ -288,6 +290,91 @@ interface GrowthData {
 }
 
 /** Hashtags for Instagram, search keywords, community ideas and a daily to-do list. Meta does not let a tool join groups or invite people, so a person does those. */
+type PlayData = { configured: boolean; package: string | null; language: string; status: string | null; title: string | null; shortDescription: string | null; fullDescription: string | null; autoApply: boolean; note: string | null; appliedAt: string | null; generatedAt: string | null; canRevert: boolean }
+
+function PlayListingCard({ pid }: { pid: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['play', pid], queryFn: () => api.get<PlayData>(`/api/v1/products/${pid}/play-listing`), refetchInterval: 60000 })
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['play', pid] })
+  const generate = useMutation({ mutationFn: () => api.post(`/api/v1/products/${pid}/play-listing/generate`), onSuccess: refresh })
+  const apply = useMutation({ mutationFn: () => api.post(`/api/v1/products/${pid}/play-listing/apply`), onSuccess: refresh })
+  const revert = useMutation({ mutationFn: () => api.post(`/api/v1/products/${pid}/play-listing/revert`), onSuccess: refresh })
+  const auto = useMutation({ mutationFn: (v: boolean) => api.put(`/api/v1/products/${pid}/play-listing/settings`, { autoApply: v }), onSuccess: refresh })
+  const d = q.data
+  if (!d || !d.package) return null
+  const e = err(generate.error ?? apply.error ?? revert.error ?? auto.error)
+  return (
+    <div className="card">
+      <h3>Google Play listing</h3>
+      <p className="muted">The AI writes the store title and descriptions from the verified facts, keeps to Google Play's rules (no ranking words, no emoji, no keyword stuffing) and, once a Google Play account is connected to the server, puts the text live by itself and keeps the old text so it can be put back. App: {d.package}.</p>
+      {!d.configured && <p className="muted">No Google Play account is connected to the server yet, so the text is written but not published. Copy it into Play Console, or ask for the connection to be set up.</p>}
+      <div className="row">
+        <button type="button" className="secondary" onClick={() => generate.mutate()} disabled={generate.isPending}>{generate.isPending ? 'Writing…' : d.title ? 'Write it again' : 'Write the listing'}</button>
+        {d.configured && d.title && d.status !== 'Applied' && <button type="button" onClick={() => apply.mutate()} disabled={apply.isPending}>{apply.isPending ? 'Publishing…' : 'Put it live on Google Play'}</button>}
+        {d.canRevert && <button type="button" className="secondary" onClick={() => revert.mutate()} disabled={revert.isPending}>Put the earlier text back</button>}
+      </div>
+      {d.configured && <label className="row" style={{ alignItems: 'center', gap: 8 }}><input type="checkbox" checked={d.autoApply} onChange={(ev) => auto.mutate(ev.target.checked)} /> Let the autopilot change the listing by itself when the profile changes (at most once every 30 days)</label>}
+      {e && <p className="error" role="alert">{e}</p>}
+      {d.status && <p><b>Status:</b> {d.status}{d.appliedAt ? `, live since ${new Date(d.appliedAt).toLocaleDateString()}` : ''}{d.note ? ` — ${d.note}` : ''}</p>}
+      {d.title && (
+        <>
+          <p><b>Title:</b> {d.title}</p>
+          <p><b>Short description:</b> {d.shortDescription}</p>
+          <details><summary className="muted">Full description</summary><pre style={{ whiteSpace: 'pre-wrap' }}>{d.fullDescription}</pre></details>
+        </>
+      )}
+    </div>
+  )
+}
+
+type BoostData = { configured: boolean; ceilingMinor: number | null; enabled: boolean; adAccountId: string; dailyBudget: number; days: number; countries: string; currency: string; lastError: string | null; boosts: { id: string; status: string; startsAt: string; endsAt: string; days: number; dailyBudget: number; spend: number | null; currency: string; reach: number | null; reachBefore: number | null; impressions: number | null; note: string | null }[] }
+
+function BoostCard({ pid }: { pid: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['boost', pid], queryFn: () => api.get<BoostData>(`/api/v1/publishing/products/${pid}/boost`), refetchInterval: 60000 })
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['boost', pid] })
+  const d = q.data
+  const [account, setAccount] = useState(''); const [budget, setBudget] = useState('3'); const [days, setDays] = useState('2'); const [countries, setCountries] = useState('US'); const [loaded, setLoaded] = useState(false)
+  if (d && !loaded) { setLoaded(true); setAccount(d.adAccountId); setBudget(String(d.dailyBudget || 3)); setDays(String(d.days)); setCountries(d.countries) }
+  const save = useMutation({ mutationFn: (enabled: boolean) => api.put(`/api/v1/publishing/products/${pid}/boost`, { enabled, adAccountId: account, dailyBudget: Number(budget), days: Number(days), countries }), onSuccess: refresh })
+  const stop = useMutation({ mutationFn: (id: string) => api.post(`/api/v1/publishing/products/${pid}/boost/${id}/stop`), onSuccess: refresh })
+  if (!d) return null
+  const e = err(save.error ?? stop.error)
+  return (
+    <div className="card">
+      <h3>Paid boost</h3>
+      <p className="muted">When on, the tool picks the one Facebook post that clearly reached more people than the page's typical post (at least 1.25 times, at least 3 hours old and not older than 3 days) and puts a small budget behind it through Meta ads. It spends at most the daily budget times the number of days, and Meta itself enforces that ceiling. It starts only one boost at a time per product and never boosts the same post twice. It costs real money, so it stays off until you turn it on.</p>
+      {!d.configured && <p className="muted">Meta ad access is not set up on the server yet, so boosting cannot start.</p>}
+      <form onSubmit={(ev: FormEvent) => { ev.preventDefault(); save.mutate(true) }}>
+        <label>Meta ad account number<input value={account} onChange={(ev) => setAccount(ev.target.value)} placeholder="1234567890" /></label>
+        <label>Most to spend per day (in the ad account's currency{d.currency ? `, ${d.currency}` : ''})<input type="number" min="0" step="0.5" value={budget} onChange={(ev) => setBudget(ev.target.value)} /></label>
+        <label>Days a boost runs (1 to 7)<input type="number" min="1" max="7" value={days} onChange={(ev) => setDays(ev.target.value)} /></label>
+        <label>Countries to show it in (two-letter codes, for example US, PK)<input value={countries} onChange={(ev) => setCountries(ev.target.value)} /></label>
+        <div className="row">
+          <button type="submit" disabled={save.isPending}>{d.enabled ? 'Save' : 'Turn boosting on'}</button>
+          {d.enabled && <button type="button" className="secondary" onClick={() => save.mutate(false)} disabled={save.isPending}>Turn boosting off</button>}
+          <span className="muted">{d.enabled ? 'On.' : 'Off.'}{d.ceilingMinor ? ` The server allows at most ${d.ceilingMinor / 100} a day across all boosts.` : ''}</span>
+        </div>
+      </form>
+      {(e || d.lastError) && <p className="error" role="alert">{e ?? d.lastError}</p>}
+      {d.boosts.length > 0 && (
+        <>
+          <h4>Recent boosts</h4>
+          <ul style={{ listStyle: 'none', padding: 0 }}>
+            {d.boosts.map((b) => (
+              <li key={b.id} style={{ marginBottom: 8 }}>
+                <b>{b.status}</b> · {new Date(b.startsAt).toLocaleDateString()} for {b.days} day(s) · spent {b.spend ?? 0} of at most {b.dailyBudget * b.days} {b.currency}
+                {b.reach != null ? ` · reached ${b.reach} people` : ''}{b.reachBefore != null ? ` (the post had reached ${b.reachBefore} before)` : ''}{b.note ? ` — ${b.note}` : ''}
+                {b.status === 'Active' && <> <button type="button" className="secondary" onClick={() => stop.mutate(b.id)} disabled={stop.isPending}>Stop now</button></>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
 function GrowthCard({ pid }: { pid: string }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['growth', pid], queryFn: () => api.get<GrowthData>(`/api/v1/products/${pid}/growth`), refetchInterval: 60000 })
@@ -326,7 +413,7 @@ function GrowthCard({ pid }: { pid: string }) {
           <GrowthResults pid={pid} />
 
           <h4>Instagram hashtags</h4>
-          <p className="muted">{d.tagsPerPost} are added to each Instagram post, a few broad, a few specific and a few local, and the mix changes from post to post. Facebook posts get none.</p>
+          <p className="muted">{d.tagsPerPost} are added to each Instagram post, a few broad, a few specific and a few local, and the mix changes from post to post. Facebook posts get three.</p>
           {!editing ? (
             <>
               <p><b>Broad:</b> {d.hashtags.core.join(' ') || '-'}</p>

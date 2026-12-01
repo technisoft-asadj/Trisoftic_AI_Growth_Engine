@@ -64,6 +64,8 @@ public sealed class TestHost : WebApplicationFactory<Program>, IAsyncLifetime
             s.RemoveAll<TriSoftic.GrowthEngine.Modules.Portfolio.IPageFetcher>();
             s.AddSingleton<TriSoftic.GrowthEngine.Modules.Portfolio.IPageFetcher, FakePageFetcher>();
             s.AddSingleton<TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.IFeedFetcher, FakeFeedFetcher>();
+            s.AddScoped<TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.IPlayConsole, FakePlayConsole>();
+            s.AddScoped<TriSoftic.GrowthEngine.Modules.Publishing.IMarketingApi, FakeMarketingApi>();
         });
     }
 

@@ -56,7 +56,8 @@ public sealed record ApprovedKnowledge(
     IReadOnlyList<string> Platforms,
     string? Tone,
     IReadOnlyList<string> Dos,
-    IReadOnlyList<string> Donts);
+    IReadOnlyList<string> Donts,
+    IReadOnlyDictionary<string, string>? Identifiers = null);
 
 /// <summary>Only APPROVED, VERIFIED profile data is exposed to AI. Returns null if the product has no approved profile.</summary>
 public interface IProductKnowledge

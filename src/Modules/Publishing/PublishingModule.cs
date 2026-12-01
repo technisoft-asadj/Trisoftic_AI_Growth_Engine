@@ -46,6 +46,9 @@ public static class PublishingModule
         s.AddScoped<IJobHandler, PullPostMetricsHandler>();
         s.AddScoped<IJobHandler, PullPageFiguresHandler>();
         s.AddScoped<IJobHandler, PullCommentsHandler>();
+        s.AddScoped<BoostService>();
+        s.AddScoped<IMarketingApi, MetaMarketingApi>();
+        s.AddScoped<IJobHandler, BoostHandler>();
         s.AddScoped<IPostPerformanceReader, PostPerformanceReader>();
         if (runScheduler || c.GetValue<bool>("Jobs:RunInProcess")) s.AddHostedService<PublishingScheduler>();
         return s;
@@ -60,6 +63,7 @@ public static class PublishingModule
         MapFailures(g);
         MapPageHealth(g);
         CommentEndpoints.Map(g);
+        BoostEndpoints.Map(g);
         MapCallback(app);
         PublicMedia.Map(app);
         return app;

@@ -24,6 +24,9 @@ x-app-env: &app-env
   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
   Publishing__AllowSandbox: ${PUBLISHING_ALLOW_SANDBOX:-false}   # demo channel that "publishes" nowhere; leave false in production
+  Play__ServiceAccountJson: ${PLAY_SERVICE_ACCOUNT_JSON:-}   # Google Play service account key, as the JSON file or that file base64-encoded; blank = listings are written but not published
+  Boost__Meta__AccessToken: ${META_ADS_ACCESS_TOKEN:-}   # Meta system user token with ads_management; blank = no paid boosts
+  Boost__MaxDailyTotalMinor: ${BOOST_MAX_DAILY_TOTAL_MINOR:-}   # optional ceiling on all boosts together per day, in cents of the ad account currency
   Governance__AllowSelfApproval: ${ALLOW_SELF_APPROVAL:-false}
   Ops__OwnerEmail: ${OWNER_EMAIL:-}   # problems and the weekly report are emailed here (needs the SMTP settings above); leave blank to see them only in the app
 

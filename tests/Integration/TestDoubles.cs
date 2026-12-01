@@ -197,3 +197,43 @@ public sealed class FakeFeedFetcher : TriSoftic.GrowthEngine.BuildingBlocks.Abst
         return Task.FromResult(Feeds.TryGetValue(url, out var x) ? x : throw new TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.FeedFetchException("That address is not a news feed (RSS or Atom)."));
     }
 }
+
+/// <summary>A Google Play account in memory: the live listing by package name. Set <see cref="Configured"/> false for a server with no Google Play account.</summary>
+public sealed class FakePlayConsole : TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.IPlayConsole
+{
+    public static volatile bool Configured = true;
+    public static volatile string? RefuseUpdate;
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.PlayListingText> Live = new();
+    public bool IsConfigured => Configured;
+    public Task<(TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.PlayListingText? Listing, string? Error)> GetAsync(string packageName, string language, CancellationToken ct)
+        => Task.FromResult(Live.TryGetValue(packageName, out var l) ? ((TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.PlayListingText?)l, (string?)null) : (null, "Google Play: no such app"));
+    public Task<string?> UpdateAsync(string packageName, string language, TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.PlayListingText text, CancellationToken ct)
+    {
+        if (RefuseUpdate is { } e) return Task.FromResult<string?>(e);
+        Live[packageName] = text; return Task.FromResult<string?>(null);
+    }
+}
+
+/// <summary>Meta's Marketing API in memory: remembers every boost it was asked to make, answers insights from <see cref="Insights"/>, and can be told to refuse.</summary>
+public sealed class FakeMarketingApi : TriSoftic.GrowthEngine.Modules.Publishing.IMarketingApi
+{
+    public static volatile bool Configured = true;
+    public static volatile string? FailCreate;
+    public static volatile string Currency = "USD";
+    public static readonly System.Collections.Concurrent.ConcurrentBag<TriSoftic.GrowthEngine.Modules.Publishing.BoostRequest> Created = [];
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TriSoftic.GrowthEngine.Modules.Publishing.AdInsights> Insights = new();
+    public static readonly System.Collections.Concurrent.ConcurrentBag<string> Stopped = [];
+    public bool IsConfigured => Configured;
+    public Task<(TriSoftic.GrowthEngine.Modules.Publishing.AdAccountInfo? Info, string? Error)> GetAccountAsync(string adAccountId, CancellationToken ct)
+        => Task.FromResult(adAccountId == "99999999" ? ((TriSoftic.GrowthEngine.Modules.Publishing.AdAccountInfo?)null, (string?)"no access") : (new TriSoftic.GrowthEngine.Modules.Publishing.AdAccountInfo(Currency, true, "Test account"), (string?)null));
+    public Task<(TriSoftic.GrowthEngine.Modules.Publishing.BoostIds? Ids, string? Error)> CreateBoostAsync(TriSoftic.GrowthEngine.Modules.Publishing.BoostRequest request, CancellationToken ct)
+    {
+        if (FailCreate is { } e) return Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.BoostIds?)null, (string?)e));
+        Created.Add(request);
+        var id = Guid.NewGuid().ToString("N")[..10];
+        return Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.BoostIds?)new TriSoftic.GrowthEngine.Modules.Publishing.BoostIds("c" + id, "s" + id, "a" + id), (string?)null));
+    }
+    public Task<(TriSoftic.GrowthEngine.Modules.Publishing.AdInsights? Insights, string? Error)> GetInsightsAsync(string campaignId, CancellationToken ct)
+        => Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.AdInsights?)(Insights.TryGetValue(campaignId, out var i) ? i : new TriSoftic.GrowthEngine.Modules.Publishing.AdInsights(0, null, null)), (string?)null));
+    public Task<string?> StopAsync(string campaignId, CancellationToken ct) { Stopped.Add(campaignId); return Task.FromResult<string?>(null); }
+}

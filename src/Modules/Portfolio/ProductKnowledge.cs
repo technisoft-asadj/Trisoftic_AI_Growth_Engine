@@ -27,6 +27,6 @@ public sealed class ProductKnowledge(PortfolioDbContext db) : IProductKnowledge
                 .Select(c => new KnowledgeClaim(c.Id, c.Text, c.Status == ClaimStatus.Prohibited)).ToList(),
             p.Personas.Select(x => new KnowledgePersona(x.Id, x.Name, x.Description, x.PainPoints)).ToList(),
             p.Markets.Select(m => new KnowledgeMarket(m.Country, m.Languages)).ToList(),
-            p.Platforms, p.BrandVoice.Tone, p.BrandVoice.Dos, p.BrandVoice.Donts);
+            p.Platforms, p.BrandVoice.Tone, p.BrandVoice.Dos, p.BrandVoice.Donts, product.Identifiers);
     }
 }
