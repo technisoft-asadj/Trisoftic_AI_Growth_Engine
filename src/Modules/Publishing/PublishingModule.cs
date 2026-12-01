@@ -263,6 +263,16 @@ public static class PublishingModule
                     if (pages.Any(p => p.Id == own.ExternalId)) pages = [.. pages.Where(p => p.Id == own.ExternalId)];
                 }
                 var diag = await fb.DiagnoseAsync(userToken, ct);
+                // Facebook's Pages list can come back empty (or leave a Page out) even though the Page was ticked and granted, for example for a Page owned through a Business account.
+                // The permissions say which Pages were granted, so each of those is fetched directly by its id and added.
+                var granted = new[] { "pages_show_list", "pages_manage_posts" }.SelectMany(k => diag.Granular.TryGetValue(k, out var ids) ? ids : []).Where(i => i.Length > 0).Distinct().ToList();
+                var fetched = new List<string>();
+                foreach (var gid in granted.Where(i => pages.All(p => p.Id != i) && (s.Kind != "instagram" || own is null || i == own.ExternalId)))
+                {
+                    var (pg, gerr) = await fb.GetPageAsync(gid, userToken, ct);
+                    if (pg is not null) { pages.Add(pg); fetched.Add(pg.Name + " (" + pg.Id + ")"); } else fetched.Add(gid + " not reachable: " + gerr);
+                }
+                if (fetched.Count > 0) direct = (direct == "not needed" ? "" : direct + "; ") + "granted Pages fetched by id: " + string.Join(", ", fetched);
                 await audit.WriteAsync(new AuditEntry("publishing.connect.diagnostics", "ChannelAccount", null, s.ProductId, $"{s.Kind ?? "facebook"} login by {diag.UserName}",
                     After: new { user = diag.UserName, diag.UserId, diag.Scopes, granted = diag.Granular, pagesListed = listed.Select(p => $"{p.Name} ({p.Id})"), productPage = own, direct }), ct);
                 if (pages.Count == 0) return Results.Redirect($"{web}/publishing/connect?error=nopages");

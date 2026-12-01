@@ -385,6 +385,31 @@ public sealed class PublishingTests(TestHost host)
     }
 
     [Fact]
+    public async Task A_granted_Page_can_still_be_connected_when_Facebooks_Pages_list_comes_back_empty()
+    {
+        var admin = await host.LoginAdminAsync();
+        var pid = await ProductAsync(admin);
+        FakeFacebookGraph.ListIsEmpty = true; FakeFacebookGraph.GrantedPageIds = ["111"];
+        try
+        {
+            var start = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/publishing/connect/facebook/start?productId={pid}&channel=facebook", Json);
+            var state = System.Web.HttpUtility.ParseQueryString(new Uri(start.GetProperty("url").GetString()!).Query)["state"]!;
+            var ok = await host.NewClient().GetAsync($"/api/v1/publishing/connect/facebook/callback?code=abc&state={Uri.EscapeDataString(state)}");
+            var loc = ok.Headers.Location!.OriginalString;
+            Assert.DoesNotContain("error=nopages", loc);                                              // the granted Page was fetched by its id
+            var pending = Guid.Parse(System.Web.HttpUtility.ParseQueryString(loc[(loc.IndexOf('?') + 1)..])["pending"]!);
+            Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/v1/publishing/connect/pending/{pending}/select", new { pageId = "111" })).StatusCode);
+
+            FakeFacebookGraph.GrantedPageIds = [];                                                    // nothing granted and nothing listed is still an honest "no Pages"
+            var start2 = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/publishing/connect/facebook/start?productId={pid}&channel=facebook", Json);
+            var state2 = System.Web.HttpUtility.ParseQueryString(new Uri(start2.GetProperty("url").GetString()!).Query)["state"]!;
+            var none = await host.NewClient().GetAsync($"/api/v1/publishing/connect/facebook/callback?code=abc&state={Uri.EscapeDataString(state2)}");
+            Assert.Contains("error=nopages", none.Headers.Location!.ToString());
+        }
+        finally { FakeFacebookGraph.ListIsEmpty = false; FakeFacebookGraph.GrantedPageIds = ["111", "222"]; }
+    }
+
+    [Fact]
     public async Task Connecting_facebook_goes_through_a_signed_state_and_a_page_choice_and_never_exposes_tokens()
     {
         var admin = await host.LoginAdminAsync();
