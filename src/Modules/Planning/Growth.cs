@@ -79,6 +79,7 @@ public static partial class GrowthLogic
     public const int MaxCommunities = 8;
     public const int TagsPerPost = 8;
     public const int InstagramHashtagCap = 12;
+    public const int FacebookTagsPerPost = 3;
 
     /// <summary>Tags that ask for follows or likes. Instagram treats them as spam, so they are never used.</summary>
     private static readonly HashSet<string> Banned = new(StringComparer.OrdinalIgnoreCase)
@@ -260,10 +261,10 @@ public sealed class GrowthService(PlanningDbContext db, IAiGenerator ai, IConten
     }
 
     /// <summary>The hashtags for one Instagram post, or none if the playbook has no set yet. The picker rotates them from post to post.</summary>
-    public async Task<List<string>> TagsForAsync(Guid productId, string body, int seed, CancellationToken ct)
+    public async Task<List<string>> TagsForAsync(Guid productId, string body, int seed, CancellationToken ct, int total = GrowthLogic.TagsPerPost)
     {
         var sets = await GetSetsAsync(productId, ct);
-        return sets.IsEmpty ? [] : GrowthLogic.Pick(sets, body, seed);
+        return sets.IsEmpty ? [] : GrowthLogic.Pick(sets, body, seed, total);
     }
 
     public async Task SaveSetsAsync(Guid productId, HashtagSets sets, CancellationToken ct)

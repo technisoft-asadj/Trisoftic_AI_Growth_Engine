@@ -125,7 +125,7 @@ public sealed class InstagramMirrorTests(TestHost host)
     }
 
     [Fact]
-    public async Task The_Instagram_copy_gets_a_rotating_handful_of_the_playbook_hashtags_and_Facebook_gets_none()
+    public async Task The_Instagram_copy_gets_a_rotating_handful_of_the_playbook_hashtags_and_Facebook_keeps_its_own_three()
     {
         var admin = await host.LoginAdminAsync(); var approver = await UserAsync(admin, "Approver");
         var pid = await ProductAsync(admin, approver, withInstagram: true);
@@ -145,7 +145,7 @@ public sealed class InstagramMirrorTests(TestHost host)
         var ig = items.Single(i => i.GetProperty("channel").GetString() == "Instagram");
         var fbBody = (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/content/{fb.GetProperty("id").GetGuid()}", Json)).GetProperty("current").GetProperty("body").GetString()!;
         var igBody = (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/content/{ig.GetProperty("id").GetGuid()}", Json)).GetProperty("current").GetProperty("body").GetString()!;
-        Assert.DoesNotContain("#", fbBody);
+        Assert.Equal(TriSoftic.GrowthEngine.Modules.Planning.GrowthLogic.FacebookTagsPerPost, System.Text.RegularExpressions.Regex.Matches(fbBody, @"#\w+").Count);
         var tags = System.Text.RegularExpressions.Regex.Matches(igBody, @"#\w+").Select(m => m.Value).ToList();
         Assert.Equal(TriSoftic.GrowthEngine.Modules.Planning.GrowthLogic.TagsPerPost, tags.Count);
         Assert.StartsWith(fbBody.Replace(System.Text.RegularExpressions.Regex.Match(fbBody, @"https://app\.test/r/\w+").Value, TriSoftic.GrowthEngine.Modules.Planning.InstagramMirrorService.BioLinkText), igBody);

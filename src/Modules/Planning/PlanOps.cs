@@ -29,7 +29,7 @@ public sealed record ScheduleOutcome(int Scheduled, IReadOnlyList<(int Position,
 /// Permission checks belong to the caller.
 /// </summary>
 public sealed class PlanOps(PlanningDbContext db, IProductKnowledge knowledge, IAiGenerator ai, IContentCatalog catalog, IPostPerformanceReader perf, IConfiguration cfg,
-    IContentDrafter drafter, IContentPlanner content, HookTestService tests, LearningService register, IAssetCatalog assets, IImageMaker maker, IClock clock, IAuditWriter audit, ITrackedLinks links)
+    IContentDrafter drafter, IContentPlanner content, HookTestService tests, LearningService register, IAssetCatalog assets, IImageMaker maker, IClock clock, IAuditWriter audit, ITrackedLinks links, GrowthService growth)
 {
     private static readonly Regex Placeholder = new(@"\[[^\]\r\n]{2,60}\]", RegexOptions.Compiled);
     private const int AiAttempts = 2;
@@ -134,6 +134,9 @@ public sealed class PlanOps(PlanningDbContext db, IProductKnowledge knowledge, I
 
             // the product's own links in the text become tracked short links before the text is approved, so the approved text is exactly what goes out
             var (text, linkIds) = await TrackLinksAsync(plan, slot.Position, d.Body, ct);
+            // a few hashtags from the product's playbook go on Facebook posts too (fewer than Instagram: Facebook rewards a handful, and the gate allows five)
+            if (string.Equals(plan.Channel, "Facebook", StringComparison.OrdinalIgnoreCase) && text.Length < 1800 && GrowthLogic.Pick(await growth.GetSetsAsync(plan.ProductId, ct), text, slot.ScheduledFor.DayOfYear * 24 + slot.ScheduledFor.Hour, GrowthLogic.FacebookTagsPerPost) is { Count: > 0 } fbTags)
+                text = text.TrimEnd() + "\n\n" + string.Join(' ', fbTags);
             var itemId = await content.CreateAsync(new NewContent(plan.ProductId, $"{plan.Name} · Post {slot.Position}: {slot.Angle}", plan.Channel, media.Format, plan.Language, text, d.DraftId, media.Assets, slot.HookType), ct);
             await links.AttachAsync(linkIds, itemId, ct);
             var submitted = await content.SubmitAsync(itemId, ct);

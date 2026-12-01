@@ -82,7 +82,7 @@ public sealed class InstagramMirrorService(PlanningDbContext db, IContentPublish
                 if ((await links.OwnShortUrlsAsync(s.ProductId, [url], ct)).Contains(url)) body = body.Replace(url, BioLinkText, StringComparison.OrdinalIgnoreCase);
 
             // hashtags belong on Instagram, not Facebook: a rotating handful from the product's playbook, never one the text already has
-            var tags = body.Length < 1800 ? await growth.TagsForAsync(s.ProductId, body, slot.ScheduledFor.DayOfYear * 24 + slot.ScheduledFor.Hour, ct) : [];
+            var tags = body.Length < 1800 ? await growth.TagsForAsync(s.ProductId, body, slot.ScheduledFor.DayOfYear * 24 + slot.ScheduledFor.Hour, ct, Math.Max(0, GrowthLogic.TagsPerPost - System.Text.RegularExpressions.Regex.Matches(body, @"(?<!\w)#[\p{L}\p{N}_]+").Count)) : [];   // the Facebook text may already carry a few
             if (tags.Count > 0) { body = body.TrimEnd() + "\n\n" + string.Join(' ', tags); row.Hashtags = string.Join(' ', tags); }
 
             var title = c.Title.Length > 180 ? c.Title[..180] : c.Title;

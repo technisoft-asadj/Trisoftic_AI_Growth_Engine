@@ -169,6 +169,24 @@ public sealed class PlanningTests(TestHost host)
     }
 
     [Fact]
+    public async Task A_Facebook_post_gets_a_few_hashtags_from_the_playbook_when_there_is_one()
+    {
+        var admin = await host.LoginAdminAsync(); var approver = await UserAsync(admin, "Approver");
+        var pid = await ProductAsync(admin, approver);
+        Script("""{"hashtags":{"core":["#Pharmacy","#Health"],"niche":["#PharmacySoftware","#OfflinePOS"],"local":["#Lahore"]},"keywords":["pharmacy pos"],"communities":[]}""");
+        (await admin.PostAsync($"/api/v1/products/{pid}/growth/generate", null)).EnsureSuccessStatusCode();
+        Script(PlanJson(3));
+        var cr = await admin.PostAsJsonAsync($"/api/v1/products/{pid}/plans", NewPlan(Clock.UtcNow)); var crText = await cr.Content.ReadAsStringAsync(); Assert.True(cr.IsSuccessStatusCode, crText); var planId = JsonDocument.Parse(crText).RootElement.GetProperty("id").GetGuid();
+        var slot = (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/plans/{planId}", Json)).GetProperty("slots")[0].GetProperty("id").GetGuid();
+        Script(Post);
+        (await admin.PostAsync($"/api/v1/plans/{planId}/slots/{slot}/draft", null)).EnsureSuccessStatusCode();
+        var item = (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/plans/{planId}", Json)).GetProperty("slots")[0].GetProperty("contentItemId").GetGuid();
+        var body = (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/content/{item}", Json)).GetProperty("current").GetProperty("body").GetString()!;
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(body, @"#\w+").Count);
+        Assert.StartsWith("Our pharmacy POS works offline.", body);
+    }
+
+    [Fact]
     public async Task Hook_type_tags_flow_into_a_leaderboard_and_the_planner_may_only_quote_figures_from_it()
     {
         var before = Clock.UtcNow;
