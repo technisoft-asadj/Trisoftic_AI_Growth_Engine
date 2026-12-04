@@ -98,13 +98,16 @@ public static class AdvisorLogic
         {
             if (!DateOnly.TryParseExact(a.StartDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) || start < today || start > today.AddDays(HorizonDays))
                 p.Add($"startDate must be a date from {today:yyyy-MM-dd} to {today.AddDays(HorizonDays):yyyy-MM-dd}.");
-            else if (a.Verdict == "Run" && start > today.AddDays(7)) p.Add("Run means starting within 7 days; use Prepare for a later date.");
             if (a.Days is null or < MinDays or > MaxDays) p.Add($"days must be {MinDays} to {MaxDays}.");
         }
         if (a.Countries?.Any(c => !countries.Contains(c)) == true) p.Add("countries must only use: " + string.Join(", ", countries) + ".");
         if (a.Factors?.Any(f => !factorIds.Contains(f.Id)) == true) p.Add("factors may only use the ids of the outside items given.");
         return p;
     }
+
+    /// <summary>"Run" means within a week. A later start date is the same advice under its right name.</summary>
+    public static Advice Settle(Advice a, DateOnly today)
+        => a.Verdict == "Run" && DateOnly.TryParseExact(a.StartDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) && start > today.AddDays(7) ? a with { Verdict = "Prepare" } : a;
 
     public static Advice? Parse(string raw)
     {
@@ -182,6 +185,7 @@ public sealed class CampaignAdvisor(PlanningDbContext db, IProductKnowledge know
             catch (AiException ex) { return (null, ex.Message); }
             cost += res.EstimatedCostUsd;
             var parsed = AdvisorLogic.Parse(res.Text);
+            if (parsed is not null) parsed = AdvisorLogic.Settle(parsed, today);
             problems = parsed is null ? ["The answer was not the JSON asked for."] : AdvisorLogic.Check(parsed, today, countries, ids);
             if (problems.Count > 0) continue;
             var factors = (parsed!.Factors ?? []).Take(6).Select(f => { var o = outside.First(x => x.Id == f.Id); return f with { Title = o.Title, Date = o.Date?.ToString("yyyy-MM-dd"), Url = o.Url }; }).ToList();
