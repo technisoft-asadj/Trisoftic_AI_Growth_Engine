@@ -14,8 +14,27 @@ public sealed class MetaMarketingApiTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Calls.Add((request.RequestUri!.AbsolutePath, Uri.UnescapeDataString((await request.Content!.ReadAsStringAsync(ct)).Replace('+', ' '))));
-            return new(HttpStatusCode.OK) { Content = new StringContent("""{"id":"1"}""") };
+            var answer = request.RequestUri.AbsolutePath.EndsWith("/adimages") ? """{"images":{"bytes":{"hash":"h1"}}}""" : """{"id":"1"}""";
+            return new(HttpStatusCode.OK) { Content = new StringContent(answer) };
         }
+    }
+
+    [Fact]
+    public async Task A_campaign_asks_for_link_clicks_on_Android_with_a_lifetime_budget_and_switches_on_last()
+    {
+        var meta = new Recorder();
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Boost:Meta:AccessToken"] = "t" }).Build();
+        var now = DateTimeOffset.UtcNow;
+        var ad = new CampaignCreative(1, "Play Ludo", "Pass one phone around and play.", "Free with ads", "https://play.google.com/store/apps/details?id=a.b", [1, 2, 3]);
+        var (ids, error) = await new MetaMarketingApi(meta, cfg).CreateCampaignAsync(new CampaignRequest("12345", "9", "77", "n", 210000, now, now.AddDays(7), ["PK"], "PLAY_GAME", [ad]), default);
+
+        Assert.Null(error); Assert.Equal("1", ids!.AdIds[1]);
+        Assert.Contains("objective=OUTCOME_TRAFFIC", meta.Calls[0].Form); Assert.Contains("status=PAUSED", meta.Calls[0].Form);
+        var adSet = meta.Calls[1].Form;
+        Assert.Contains("lifetime_budget=210000", adSet); Assert.Contains("optimization_goal=LINK_CLICKS", adSet); Assert.Contains("\"user_os\":[\"Android\"]", adSet); Assert.Contains("status=PAUSED", adSet);
+        var creative = meta.Calls.Single(c => c.Path.EndsWith("/adcreatives")).Form;
+        Assert.Contains("\"image_hash\":\"h1\"", creative); Assert.Contains("\"instagram_user_id\":\"77\"", creative); Assert.Contains("PLAY_GAME", creative);
+        Assert.Contains("status=ACTIVE", meta.Calls[^1].Form);   // the campaign is switched on only after everything exists
     }
 
     [Fact]

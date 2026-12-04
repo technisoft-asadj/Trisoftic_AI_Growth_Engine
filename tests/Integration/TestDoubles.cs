@@ -220,12 +220,24 @@ public sealed class FakeMarketingApi : TriSoftic.GrowthEngine.Modules.Publishing
     public static volatile bool Configured = true;
     public static volatile string? FailCreate;
     public static volatile string Currency = "USD";
+    public static volatile int MinDaily;
+    public static readonly System.Collections.Concurrent.ConcurrentBag<TriSoftic.GrowthEngine.Modules.Publishing.CampaignRequest> Campaigns = [];
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<TriSoftic.GrowthEngine.Modules.Publishing.AdResult>> AdResults = new();
+    public Task<(TriSoftic.GrowthEngine.Modules.Publishing.CampaignIds? Ids, string? Error)> CreateCampaignAsync(TriSoftic.GrowthEngine.Modules.Publishing.CampaignRequest request, CancellationToken ct)
+    {
+        if (FailCreate is { } e) return Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.CampaignIds?)null, (string?)e));
+        Campaigns.Add(request);
+        var id = Guid.NewGuid().ToString("N")[..10];
+        return Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.CampaignIds?)new TriSoftic.GrowthEngine.Modules.Publishing.CampaignIds("c" + id, "s" + id, request.Ads.ToDictionary(a => a.Number, a => $"a{a.Number}{id}")), (string?)null));
+    }
+    public Task<(IReadOnlyList<TriSoftic.GrowthEngine.Modules.Publishing.AdResult>? Results, string? Error)> GetAdResultsAsync(string campaignId, CancellationToken ct)
+        => Task.FromResult(((IReadOnlyList<TriSoftic.GrowthEngine.Modules.Publishing.AdResult>?)(AdResults.TryGetValue(campaignId, out var r) ? r : []), (string?)null));
     public static readonly System.Collections.Concurrent.ConcurrentBag<TriSoftic.GrowthEngine.Modules.Publishing.BoostRequest> Created = [];
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TriSoftic.GrowthEngine.Modules.Publishing.AdInsights> Insights = new();
     public static readonly System.Collections.Concurrent.ConcurrentBag<string> Stopped = [];
     public bool IsConfigured => Configured;
     public Task<(TriSoftic.GrowthEngine.Modules.Publishing.AdAccountInfo? Info, string? Error)> GetAccountAsync(string adAccountId, CancellationToken ct)
-        => Task.FromResult(adAccountId == "99999999" ? ((TriSoftic.GrowthEngine.Modules.Publishing.AdAccountInfo?)null, (string?)"no access") : (new TriSoftic.GrowthEngine.Modules.Publishing.AdAccountInfo(Currency, true, "Test account"), (string?)null));
+        => Task.FromResult(adAccountId == "99999999" ? ((TriSoftic.GrowthEngine.Modules.Publishing.AdAccountInfo?)null, (string?)"no access") : (new TriSoftic.GrowthEngine.Modules.Publishing.AdAccountInfo(Currency, true, "Test account", MinDaily), (string?)null));
     public Task<(TriSoftic.GrowthEngine.Modules.Publishing.BoostIds? Ids, string? Error)> CreateBoostAsync(TriSoftic.GrowthEngine.Modules.Publishing.BoostRequest request, CancellationToken ct)
     {
         if (FailCreate is { } e) return Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.BoostIds?)null, (string?)e));

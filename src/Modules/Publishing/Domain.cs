@@ -157,6 +157,7 @@ public sealed class PublishingDbContext(DbContextOptions<PublishingDbContext> op
     public DbSet<PostComment> Comments => Set<PostComment>();
     public DbSet<BoostSettings> BoostSettings => Set<BoostSettings>();
     public DbSet<Boost> Boosts => Set<Boost>();
+    public DbSet<AdCampaign> AdCampaigns => Set<AdCampaign>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -222,6 +223,14 @@ public sealed class PublishingDbContext(DbContextOptions<PublishingDbContext> op
             e.Property(x => x.ProviderPostId).HasMaxLength(300); e.Property(x => x.AdAccountId).HasMaxLength(30); e.Property(x => x.CampaignId).HasMaxLength(40); e.Property(x => x.AdSetId).HasMaxLength(40); e.Property(x => x.AdId).HasMaxLength(40);
             e.Property(x => x.Currency).HasMaxLength(10); e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.Note).HasMaxLength(1000);
             e.HasIndex(x => new { x.ProductId, x.Status }); e.HasIndex(x => x.PublishedPostId);
+        });
+        b.Entity<AdCampaign>(e =>
+        {
+            e.ToTable("ad_campaigns"); e.HasKey(x => x.Id); e.Ignore(x => x.TotalMinor);
+            e.Property(x => x.AdAccountId).HasMaxLength(30); e.Property(x => x.Currency).HasMaxLength(10); e.Property(x => x.Countries).HasMaxLength(60); e.Property(x => x.LinkUrl).HasMaxLength(600);
+            e.Property(x => x.Strategy).HasMaxLength(4000); e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.CampaignId).HasMaxLength(40); e.Property(x => x.AdSetId).HasMaxLength(40);
+            e.Property(x => x.Note).HasMaxLength(2000); e.Property(x => x.Model).HasMaxLength(100);
+            e.HasIndex(x => new { x.ProductId, x.Status });
         });
         b.Entity<PendingConnection>(e =>
         {

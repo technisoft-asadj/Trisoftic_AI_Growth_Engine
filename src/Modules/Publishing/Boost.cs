@@ -61,7 +61,7 @@ public sealed class Boost : IOrganizationScoped
     public DateTimeOffset? LastSyncedAt { get; set; }
 }
 
-public sealed record AdAccountInfo(string Currency, bool Active, string Name);
+public sealed record AdAccountInfo(string Currency, bool Active, string Name, int MinDailyBudgetMinor = 0);
 public sealed record BoostRequest(string AdAccountId, string PageId, string ObjectStoryId, string Name, int DailyBudgetMinor, long SpendCapMinor, DateTimeOffset StartsAt, DateTimeOffset EndsAt, IReadOnlyList<string> Countries);
 public sealed record BoostIds(string CampaignId, string AdSetId, string AdId);
 public sealed record AdInsights(long SpendMinor, long? Reach, long? Impressions);
@@ -75,6 +75,9 @@ public interface IMarketingApi
     Task<(AdInsights? Insights, string? Error)> GetInsightsAsync(string campaignId, CancellationToken ct);
     /// <summary>Pauses the campaign. Null when done, otherwise the reason.</summary>
     Task<string?> StopAsync(string campaignId, CancellationToken ct);
+    /// <summary>Creates a link-click campaign with several ads. All or nothing: on any refusal the campaign is left paused.</summary>
+    Task<(CampaignIds? Ids, string? Error)> CreateCampaignAsync(CampaignRequest request, CancellationToken ct);
+    Task<(IReadOnlyList<AdResult>? Results, string? Error)> GetAdResultsAsync(string campaignId, CancellationToken ct);
 }
 
 public sealed record BoostCandidate(Guid PublishedPostId, Guid ContentItemId, string ProviderPostId, DateTimeOffset PublishedAt, long? Reach);
@@ -131,9 +134,11 @@ public sealed class BoostService(PublishingDbContext db, IMarketingApi api, IClo
     private async Task StartForAsync(BoostSettings s, DateTimeOffset now, CancellationToken ct)
     {
         if (await db.Boosts.AnyAsync(b => b.ProductId == s.ProductId && (b.Status == "Active" || b.Status == "Starting"), ct)) return;
+        if (await db.AdCampaigns.AnyAsync(c => c.ProductId == s.ProductId && (c.Status == "Active" || c.Status == "Starting"), ct)) return;   // never two kinds of spend on one product
         if (Ceiling is { } cap)
         {
-            var active = await db.Boosts.Where(b => b.Status == "Active").SumAsync(b => (long)b.DailyBudgetMinor, ct);
+            var active = await db.Boosts.Where(b => b.Status == "Active").SumAsync(b => (long)b.DailyBudgetMinor, ct)
+                + await db.AdCampaigns.Where(c => c.Status == "Active" || c.Status == "Starting").SumAsync(c => (long)c.DailyBudgetMinor, ct);
             if (active + s.DailyBudgetMinor > cap) { s.LastError = "The total daily boost budget would pass the server's ceiling, so no boost was started."; await db.SaveChangesAsync(ct); return; }
         }
         var account = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.ProductId == s.ProductId && a.Provider == "facebook-page" && a.Status == AccountStatus.Connected, ct);
@@ -207,12 +212,12 @@ public sealed class BoostService(PublishingDbContext db, IMarketingApi api, IClo
     }
 }
 
-public sealed class BoostHandler(BoostService boosts) : IJobHandler
+public sealed class BoostHandler(BoostService boosts, CampaignSync campaigns) : IJobHandler
 {
     public const string BoostJob = "publishing.boost";
     public string Type => BoostJob;
     public PauseScope? PauseScope => BuildingBlocks.Abstractions.PauseScope.Publishing;   // the emergency pause stops new boosts from starting
-    public Task HandleAsync(JobContext c, CancellationToken ct) => boosts.RunAsync(ct);
+    public async Task HandleAsync(JobContext c, CancellationToken ct) { await campaigns.RunAsync(ct); await boosts.RunAsync(ct); }
 }
 
 public static class BoostEndpoints
@@ -310,9 +315,10 @@ public sealed class MetaMarketingApi(IHttpClientFactory http, IConfiguration cfg
 
     public async Task<(AdAccountInfo? Info, string? Error)> GetAccountAsync(string adAccountId, CancellationToken ct)
     {
-        var (j, e) = await CallAsync(HttpMethod.Get, $"act_{adAccountId}?fields=name,currency,account_status", null, ct);
+        var (j, e) = await CallAsync(HttpMethod.Get, $"act_{adAccountId}?fields=name,currency,account_status,min_daily_budget", null, ct);
         if (j is not { } r) return (null, e);
-        return (new AdAccountInfo(r.TryGetProperty("currency", out var c) ? c.GetString() ?? "" : "", r.TryGetProperty("account_status", out var st) && st.GetInt32() == 1, r.TryGetProperty("name", out var n) ? n.GetString() ?? "" : ""), null);
+        return (new AdAccountInfo(r.TryGetProperty("currency", out var c) ? c.GetString() ?? "" : "", r.TryGetProperty("account_status", out var st) && st.GetInt32() == 1, r.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
+            r.TryGetProperty("min_daily_budget", out var min) && min.TryGetInt32(out var mv) ? mv : 0), null);
     }
 
     public async Task<(BoostIds? Ids, string? Error)> CreateBoostAsync(BoostRequest q, CancellationToken ct)
@@ -345,6 +351,75 @@ public sealed class MetaMarketingApi(IHttpClientFactory http, IConfiguration cfg
         var (on2, e6) = await CallAsync(HttpMethod.Post, campaignId, new() { ["status"] = "ACTIVE" }, ct);
         if (on2 is null) return await Fail("Switching the campaign on", e6);
         return (new BoostIds(campaignId, sid.GetString()!, aid.GetString()!), null);
+    }
+
+    public async Task<(CampaignIds? Ids, string? Error)> CreateCampaignAsync(CampaignRequest q, CancellationToken ct)
+    {
+        var act = $"act_{q.AdAccountId}";
+        var (camp, e1) = await CallAsync(HttpMethod.Post, $"{act}/campaigns", new()
+        {
+            ["name"] = q.Name, ["objective"] = "OUTCOME_TRAFFIC", ["status"] = "PAUSED", ["special_ad_categories"] = "[]", ["buying_type"] = "AUCTION", ["is_adset_budget_sharing_enabled"] = "false",
+        }, ct);
+        if (camp is not { } c || !c.TryGetProperty("id", out var cid)) return (null, "Campaign: " + e1);
+        var campaignId = cid.GetString()!;
+
+        async Task<(CampaignIds? Ids, string? Error)> Fail(string step, string? err) { await StopAsync(campaignId, ct); return (null, $"{step}: {err}"); }
+
+        var instagram = !string.IsNullOrEmpty(q.InstagramUserId);
+        var targeting = new Dictionary<string, object>
+        {
+            ["geo_locations"] = new { countries = q.Countries }, ["age_min"] = 18, ["age_max"] = 65, ["user_os"] = new[] { "Android" }, ["device_platforms"] = new[] { "mobile" },
+            ["publisher_platforms"] = instagram ? new[] { "facebook", "instagram" } : ["facebook"], ["facebook_positions"] = new[] { "feed" },
+            ["targeting_automation"] = new { advantage_audience = 0 },
+        };
+        if (instagram) targeting["instagram_positions"] = new[] { "stream" };
+        var (set, e2) = await CallAsync(HttpMethod.Post, $"{act}/adsets", new()
+        {
+            ["name"] = q.Name, ["campaign_id"] = campaignId, ["lifetime_budget"] = q.LifetimeBudgetMinor.ToString(CultureInfo.InvariantCulture), ["billing_event"] = "IMPRESSIONS", ["optimization_goal"] = "LINK_CLICKS",
+            ["bid_strategy"] = "LOWEST_COST_WITHOUT_CAP", ["targeting"] = JsonSerializer.Serialize(targeting),
+            ["start_time"] = q.StartsAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture), ["end_time"] = q.EndsAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture), ["status"] = "PAUSED",
+        }, ct);
+        if (set is not { } s || !s.TryGetProperty("id", out var sid)) return await Fail("Ad set", e2);
+
+        var adIds = new Dictionary<int, string>();
+        foreach (var ad in q.Ads)
+        {
+            var (img, e3) = await CallAsync(HttpMethod.Post, $"{act}/adimages", new() { ["bytes"] = Convert.ToBase64String(ad.Image) }, ct);
+            var hash = img is { } i && i.TryGetProperty("images", out var images) ? images.EnumerateObject().Select(x => x.Value.TryGetProperty("hash", out var h) ? h.GetString() : null).FirstOrDefault() : null;
+            if (hash is null) return await Fail($"Picture of ad {ad.Number}", e3);
+            var story = new Dictionary<string, object>
+            {
+                ["page_id"] = q.PageId,
+                ["link_data"] = new { link = ad.LinkUrl, message = ad.PrimaryText, name = ad.Headline, description = ad.Description, image_hash = hash, call_to_action = new { type = q.CallToAction, value = new { link = ad.LinkUrl } } },
+            };
+            if (instagram) story["instagram_user_id"] = q.InstagramUserId!;
+            var (cr, e4) = await CallAsync(HttpMethod.Post, $"{act}/adcreatives", new() { ["name"] = $"{q.Name} {ad.Number}", ["object_story_spec"] = JsonSerializer.Serialize(story) }, ct);
+            if (cr is not { } cre || !cre.TryGetProperty("id", out var crid)) return await Fail($"Creative of ad {ad.Number}", e4);
+            var (made, e5) = await CallAsync(HttpMethod.Post, $"{act}/ads", new() { ["name"] = $"{q.Name} {ad.Number}", ["adset_id"] = sid.GetString()!, ["creative"] = JsonSerializer.Serialize(new { creative_id = crid.GetString() }), ["status"] = "ACTIVE" }, ct);
+            if (made is not { } m || !m.TryGetProperty("id", out var aid)) return await Fail($"Ad {ad.Number}", e5);
+            adIds[ad.Number] = aid.GetString()!;
+        }
+        var (on1, e6) = await CallAsync(HttpMethod.Post, sid.GetString()!, new() { ["status"] = "ACTIVE" }, ct);
+        if (on1 is null) return await Fail("Switching the ad set on", e6);
+        var (on2, e7) = await CallAsync(HttpMethod.Post, campaignId, new() { ["status"] = "ACTIVE" }, ct);
+        if (on2 is null) return await Fail("Switching the campaign on", e7);
+        return (new CampaignIds(campaignId, sid.GetString()!, adIds), null);
+    }
+
+    public async Task<(IReadOnlyList<AdResult>? Results, string? Error)> GetAdResultsAsync(string campaignId, CancellationToken ct)
+    {
+        var (j, e) = await CallAsync(HttpMethod.Get, $"{campaignId}/insights?level=ad&fields=ad_id,spend,impressions,inline_link_clicks&date_preset=maximum&limit=50", null, ct);
+        if (j is not { } r) return (null, e);
+        var list = new List<AdResult>();
+        if (r.TryGetProperty("data", out var data))
+            foreach (var row in data.EnumerateArray())
+            {
+                string? S(string n) => row.TryGetProperty(n, out var v) ? v.GetString() : null;
+                long L(string n) => long.TryParse(S(n), CultureInfo.InvariantCulture, out var x) ? x : 0;
+                var spend = decimal.TryParse(S("spend"), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? (long)Math.Round(d * 100m) : 0L;
+                list.Add(new AdResult(S("ad_id") ?? "", spend, L("impressions"), L("inline_link_clicks")));
+            }
+        return (list, null);
     }
 
     public async Task<(AdInsights? Insights, string? Error)> GetInsightsAsync(string campaignId, CancellationToken ct)
