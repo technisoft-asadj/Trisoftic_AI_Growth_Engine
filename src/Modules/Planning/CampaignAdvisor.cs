@@ -97,7 +97,7 @@ public static class AdvisorLogic
         if (a.Verdict is "Run" or "Prepare")
         {
             if (!DateOnly.TryParseExact(a.StartDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) || start < today || start > today.AddDays(HorizonDays))
-                p.Add($"startDate must be a date from {today:yyyy-MM-dd} to {today.AddDays(HorizonDays):yyyy-MM-dd}.");
+                p.Add($"startDate must be a date from {today:yyyy-MM-dd} to {today.AddDays(HorizonDays):yyyy-MM-dd} (verdict {a.Verdict} came with {(a.StartDate is { Length: > 0 } given ? "startDate " + given[..Math.Min(given.Length, 30)] : "no startDate")}).");
             if (a.Days is null or < MinDays or > MaxDays) p.Add($"days must be {MinDays} to {MaxDays}.");
         }
         if (a.Countries?.Any(c => !countries.Contains(c)) == true) p.Add("countries must only use: " + string.Join(", ", countries) + ".");
