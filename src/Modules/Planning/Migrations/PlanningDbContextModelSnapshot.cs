@@ -167,6 +167,41 @@ namespace TriSoftic.GrowthEngine.Modules.Planning.Migrations
                     b.ToTable("autopilot_settings", "planning");
                 });
 
+            modelBuilder.Entity("TriSoftic.GrowthEngine.Modules.Planning.CampaignAdvice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTimeOffset>("GeneratedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId")
+                        .IsUnique();
+
+                    b.ToTable("campaign_advice", "planning");
+                });
+
             modelBuilder.Entity("TriSoftic.GrowthEngine.Modules.Planning.GrowthPlan", b =>
                 {
                     b.Property<Guid>("Id")

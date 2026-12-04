@@ -249,3 +249,10 @@ public sealed class FakeMarketingApi : TriSoftic.GrowthEngine.Modules.Publishing
         => Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.AdInsights?)(Insights.TryGetValue(campaignId, out var i) ? i : new TriSoftic.GrowthEngine.Modules.Publishing.AdInsights(0, null, null)), (string?)null));
     public Task<string?> StopAsync(string campaignId, CancellationToken ct) { Stopped.Add(campaignId); return Task.FromResult<string?>(null); }
 }
+
+/// <summary>One holiday ten days from now in every country.</summary>
+public sealed class FakeHolidayCalendar(TriSoftic.GrowthEngine.BuildingBlocks.Abstractions.IClock clock) : TriSoftic.GrowthEngine.Modules.Planning.IHolidayCalendar
+{
+    public Task<IReadOnlyList<TriSoftic.GrowthEngine.Modules.Planning.CalendarDay>> GetAsync(string country, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<TriSoftic.GrowthEngine.Modules.Planning.CalendarDay>>([new(DateOnly.FromDateTime(clock.UtcNow.UtcDateTime).AddDays(10), "Test Holiday")]);
+}

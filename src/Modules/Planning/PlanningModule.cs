@@ -19,7 +19,7 @@ namespace TriSoftic.GrowthEngine.Modules.Planning;
 /// </summary>
 public static class PlanningModule
 {
-    public static IServiceCollection AddPlanningModule(this IServiceCollection s, IConfiguration c) => s.AddModuleDbContext<PlanningDbContext>(c, PlanningDbContext.Schema).AddScoped<PlanOps>().AddScoped<HookTestService>().AddScoped<LearningService>().AddScoped<OpsService>().AddScoped<InstagramMirrorService>().AddScoped<NewsService>().AddScoped<GrowthService>().AddScoped<PlayListingService>().AddScoped<IPlayConsole, GooglePlayConsole>().AddHttpClient("play").Services.AddAutopilot(c);
+    public static IServiceCollection AddPlanningModule(this IServiceCollection s, IConfiguration c) => s.AddModuleDbContext<PlanningDbContext>(c, PlanningDbContext.Schema).AddScoped<PlanOps>().AddScoped<HookTestService>().AddScoped<LearningService>().AddScoped<OpsService>().AddScoped<InstagramMirrorService>().AddScoped<NewsService>().AddScoped<GrowthService>().AddScoped<PlayListingService>().AddScoped<CampaignAdvisor>().AddScoped<IHolidayCalendar, GoogleHolidayCalendar>().AddScoped<IPlayConsole, GooglePlayConsole>().AddHttpClient("play").Services.AddAutopilot(c);
 
     public sealed record CreatePlanRequest(string Name, string Goal, DateOnly StartDate, int Days, int? EveryDays, string? TimeUtc, string? Channel, string? Language, Guid? FromReviewId);
 
@@ -61,6 +61,7 @@ public static class PlanningModule
         });
 
         LeaderboardEndpoint.Map(g);
+        CampaignAdviceModule.Map(g);
 
         g.MapGet("/plans/{id:guid}", async (Guid id, PlanningDbContext db, ICurrentUser u, IContentPlanner content, IPostPerformanceReader perf, CancellationToken ct) =>
         {

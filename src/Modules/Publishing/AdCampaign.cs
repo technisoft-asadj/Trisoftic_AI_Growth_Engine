@@ -186,6 +186,7 @@ public sealed class CampaignService(PublishingDbContext db, IMarketingApi api, I
         if (countries.Count == 0) return (null, "Give at least one country code, for example PK.");
         var k = await knowledge.GetApprovedAsync(productId, ct);
         if (k is null) return (null, "The product has no approved profile yet.");
+        k = k with { Facts = k.Facts.Where(f => !f.Text.StartsWith("[NEWS", StringComparison.Ordinal)).ToList() };   // ads are about the app, never about news articles
         var package = CampaignLogic.PackageOf(k.Identifiers);
         if (package is null) return (null, "The product has no Google Play package name (identifier googlePlayId).");
         var (info, budgetError) = await CheckBudgetAsync(account, minor, ct);
@@ -352,6 +353,18 @@ public sealed class CampaignService(PublishingDbContext db, IMarketingApi api, I
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync(new AuditEntry("campaign.stopped", "AdCampaign", c.Id.ToString(), productId, "Campaign stopped by a person"), ct);
         return (true, null);
+    }
+}
+
+public sealed class PaidStateReader(PublishingDbContext db, IMarketingApi api) : IPaidState
+{
+    public async Task<PaidState> GetAsync(Guid productId, CancellationToken ct = default)
+    {
+        var campaigns = await db.AdCampaigns.AsNoTracking().Where(c => c.ProductId == productId).OrderByDescending(c => c.CreatedAt).Take(8).ToListAsync(ct);
+        var running = campaigns.Any(c => c.Status is "Active" or "Starting") || await db.Boosts.AnyAsync(b => b.ProductId == productId && (b.Status == "Active" || b.Status == "Starting"), ct);
+        var page = await db.Accounts.AnyAsync(a => a.ProductId == productId && a.Provider == "facebook-page" && a.Status == AccountStatus.Connected, ct);
+        return new PaidState(api.IsConfigured, page, running, campaigns.Select(c => new PaidRun(c.Status, c.CreatedAt, c.StartsAt, c.Days, c.DailyBudgetMinor / 100m, c.Currency, c.Countries,
+            c.SpendMinor / 100m, c.Impressions, c.Clicks, CampaignService.Ads(c).Select(a => a.Angle).ToList())).ToList());
     }
 }
 

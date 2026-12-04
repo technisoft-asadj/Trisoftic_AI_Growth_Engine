@@ -94,6 +94,28 @@ public sealed class CampaignTests(TestHost host)
     }
 
     [Fact]
+    public async Task Advice_uses_only_real_outside_items_and_waits_while_a_campaign_runs()
+    {
+        var (pid, admin) = await ProductAsync();
+        var start = DateOnly.FromDateTime(Clock.UtcNow.UtcDateTime).AddDays(9).ToString("yyyy-MM-dd");
+        string Answer(string factor) => $$"""{"verdict":"Prepare","headline":"Start the day before the holiday","why":["Too little data yet"],"startDate":"{{start}}","days":7,"countries":["PK"],"angle":"family play","factors":[{"id":"{{factor}}","effect":"People have free time"}],"beforeYouStart":[]}""";
+        FakeAiProvider.Script.Clear(); FakeAiProvider.Script.Enqueue(Answer("o999")); FakeAiProvider.Script.Enqueue(Answer("o1"));
+        var res = await admin.PostAsync($"/api/v1/products/{pid}/campaign-advice", null);
+        Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+        var advice = (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/products/{pid}/campaign-advice", Json)).GetProperty("advice");
+        Assert.Equal("Prepare", advice.GetProperty("verdict").GetString());
+        Assert.Equal("Test Holiday", advice.GetProperty("factors")[0].GetProperty("title").GetString());   // the title comes from the source, not from the AI
+
+        FakeAiProvider.Script.Clear(); FakeAiProvider.Script.Enqueue(Good());
+        (await WriteAsync(admin, pid)).EnsureSuccessStatusCode();
+        var id = (await LatestAsync(admin, pid)).GetProperty("id").GetGuid();
+        (await admin.PostAsync($"/api/v1/publishing/products/{pid}/campaigns/{id}/start", null)).EnsureSuccessStatusCode();
+        (await admin.PostAsync($"/api/v1/products/{pid}/campaign-advice", null)).EnsureSuccessStatusCode();   // no AI call needed
+        Assert.Equal("Wait", (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/products/{pid}/campaign-advice", Json)).GetProperty("advice").GetProperty("verdict").GetString());
+        (await admin.PostAsync($"/api/v1/publishing/products/{pid}/campaigns/{id}/stop", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task A_refusal_by_Meta_leaves_the_draft_with_the_reason()
     {
         var (pid, admin) = await ProductAsync();

@@ -124,6 +124,7 @@ function Panel({ pid }: { pid: string }) {
 
       <GrowthCard pid={pid} />
       <PlayListingCard pid={pid} />
+      <AdviceCard pid={pid} />
       <CampaignCard pid={pid} />
       <BoostCard pid={pid} />
       <NewsFeeds pid={pid} />
@@ -370,6 +371,37 @@ function BoostCard({ pid }: { pid: string }) {
               </li>
             ))}
           </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+interface AdviceData { generatedAt: string | null; advice: null | { verdict: string; headline: string; why: string[]; startDate: string | null; days: number | null; countries: string[]; angle: string | null; factors: { id: string; effect: string; title: string | null; date: string | null; url: string | null }[]; beforeYouStart: string[]; signals: string[] } }
+const VERDICTS: Record<string, string> = { Run: 'Good time to run', Prepare: 'Get ready for a better date', Wait: 'Wait for now', NotReady: 'Not ready yet' }
+
+/** Whether and when to run a campaign. Advice only: it never starts one. */
+function AdviceCard({ pid }: { pid: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['advice', pid], queryFn: () => api.get<AdviceData>(`/api/v1/products/${pid}/campaign-advice`), refetchInterval: 300000 })
+  const ask = useMutation({ mutationFn: () => api.post(`/api/v1/products/${pid}/campaign-advice`), onSuccess: () => void qc.invalidateQueries({ queryKey: ['advice', pid] }) })
+  const d = q.data
+  if (!d) return null
+  const a = d.advice
+  return (
+    <div className="card">
+      <h3>Campaign advice</h3>
+      <p className="muted">The AI looks at your page results, earlier campaigns, public holidays and recent headlines, and suggests whether and when to run a campaign. It is a suggestion, not a prediction: it cannot see installs, and headlines may be incomplete. It never starts or pays for anything. Refreshed every week.</p>
+      <button type="button" className="secondary" onClick={() => ask.mutate()} disabled={ask.isPending}>{ask.isPending ? 'Looking…' : 'Check now'}</button>
+      {err(ask.error) && <p className="error" role="alert">{err(ask.error)}</p>}
+      {a && (
+        <>
+          <h4>{VERDICTS[a.verdict] ?? a.verdict}: {a.headline}</h4>
+          {a.startDate && <p><b>Suggested:</b> start {a.startDate}, run {a.days} days{a.countries.length > 0 ? `, in ${a.countries.join(', ')}` : ''}{a.angle ? `. Lead with: ${a.angle}` : ''}</p>}
+          <ul>{a.why.map((w, i) => <li key={i}>{w}</li>)}</ul>
+          {a.factors.length > 0 && <><b>What is happening outside</b><ul>{a.factors.map((f) => <li key={f.id}>{f.url ? <a href={f.url} target="_blank" rel="noreferrer">{f.title}</a> : f.title}{f.date ? ` (${f.date})` : ''} — {f.effect}</li>)}</ul></>}
+          {a.beforeYouStart.length > 0 && <><b>Before you start</b><ul>{a.beforeYouStart.map((w, i) => <li key={i}>{w}</li>)}</ul></>}
+          <p className="muted">{a.signals.join('. ')}. {d.generatedAt ? `Made ${new Date(d.generatedAt).toLocaleDateString()}.` : ''}</p>
         </>
       )}
     </div>

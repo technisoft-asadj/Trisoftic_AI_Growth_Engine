@@ -49,6 +49,7 @@ public static class PublishingModule
         s.AddScoped<BoostService>();
         s.AddScoped<CampaignService>();
         s.AddScoped<CampaignSync>();
+        s.AddScoped<IPaidState, PaidStateReader>();
         s.AddScoped<IMarketingApi, MetaMarketingApi>();
         s.AddScoped<IJobHandler, BoostHandler>();
         s.AddScoped<IPostPerformanceReader, PostPerformanceReader>();

@@ -20,7 +20,7 @@ public sealed record AutopilotReport(IReadOnlyList<string> Notes);
 /// when a plan ends. It only touches plans it created itself. Anything the reviewer is unsure about, or that keeps failing, is left for a person (the "Needs you" list).
 /// </summary>
 public sealed class AutopilotEngine(PlanningDbContext db, PlanOps ops, IProductKnowledge knowledge, IAiGenerator ai, IContentCatalog catalog, IContentPublishSource source,
-    IAgentApprovals agent, HookTestService tests, IAssetCatalog assetCatalog, IImageMaker maker, IPauseSwitch pause, IClock clock, IAuditWriter audit, ITrackedLinks links, InstagramMirrorService mirror, NewsService news, GrowthService growth, PlayListingService playListing)
+    IAgentApprovals agent, HookTestService tests, IAssetCatalog assetCatalog, IImageMaker maker, IPauseSwitch pause, IClock clock, IAuditWriter audit, ITrackedLinks links, InstagramMirrorService mirror, NewsService news, GrowthService growth, PlayListingService playListing, CampaignAdvisor advisor)
 {
     public const int MaxAttempts = 3;
     private const int MaxDraftsPerRun = 5;
@@ -56,6 +56,9 @@ public sealed class AutopilotEngine(PlanningDbContext db, PlanOps ops, IProductK
                     await growth.RunAsync(s, k, notes, ct); db.ChangeTracker.Clear();
                     try { await playListing.RunAsync(s, k, notes, ct); }
                     catch (Exception ex) when (ex is not OperationCanceledException and not AiException) { notes.Add("The Google Play listing could not be checked this time."); }
+                    db.ChangeTracker.Clear();
+                    try { await advisor.RunAsync(s.ProductId, k, notes, ct); }
+                    catch (Exception ex) when (ex is not OperationCanceledException and not AiException) { notes.Add("Campaign advice could not be worked out this time."); }
                     db.ChangeTracker.Clear();
                 }
             }
