@@ -30,7 +30,7 @@ public sealed class BoostSettings : IOrganizationScoped
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
-/// <summary>One paid boost of one published Facebook post. SpendCapMinor is also set on the campaign at Meta, so Meta itself stops the spend.</summary>
+/// <summary>One paid boost of one published Facebook post. SpendCapMinor is set at Meta as the ad set's lifetime budget, so Meta itself stops the spend.</summary>
 public sealed class Boost : IOrganizationScoped
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
@@ -321,17 +321,17 @@ public sealed class MetaMarketingApi(IHttpClientFactory http, IConfiguration cfg
         // Everything is created paused and switched on only once the ad exists, so a half-built boost never spends.
         var (camp, e1) = await CallAsync(HttpMethod.Post, $"{act}/campaigns", new()
         {
-            ["name"] = q.Name, ["objective"] = "OUTCOME_ENGAGEMENT", ["status"] = "PAUSED", ["special_ad_categories"] = "[]", ["buying_type"] = "AUCTION", ["spend_cap"] = q.SpendCapMinor.ToString(CultureInfo.InvariantCulture),
+            ["name"] = q.Name, ["objective"] = "OUTCOME_ENGAGEMENT", ["status"] = "PAUSED", ["special_ad_categories"] = "[]", ["buying_type"] = "AUCTION", ["is_adset_budget_sharing_enabled"] = "false",
         }, ct);
         if (camp is not { } c || !c.TryGetProperty("id", out var cid)) return (null, "Campaign: " + e1);
         var campaignId = cid.GetString()!;
 
         async Task<(BoostIds? Ids, string? Error)> Fail(string step, string? err) { await StopAsync(campaignId, ct); return (null, $"{step}: {err}"); }
 
-        var targeting = JsonSerializer.Serialize(new { geo_locations = new { countries = q.Countries }, age_min = 18, age_max = 65, publisher_platforms = new[] { "facebook" }, facebook_positions = new[] { "feed" } });
+        var targeting = JsonSerializer.Serialize(new { geo_locations = new { countries = q.Countries }, age_min = 18, age_max = 65, targeting_automation = new { advantage_audience = 0 }, publisher_platforms = new[] { "facebook" }, facebook_positions = new[] { "feed" } });
         var (set, e2) = await CallAsync(HttpMethod.Post, $"{act}/adsets", new()
         {
-            ["name"] = q.Name, ["campaign_id"] = campaignId, ["daily_budget"] = q.DailyBudgetMinor.ToString(CultureInfo.InvariantCulture), ["billing_event"] = "IMPRESSIONS", ["optimization_goal"] = "POST_ENGAGEMENT",
+            ["name"] = q.Name, ["campaign_id"] = campaignId, ["lifetime_budget"] = q.SpendCapMinor.ToString(CultureInfo.InvariantCulture),   // a campaign spend_cap cannot be below 100 USD, so the ceiling lives here ["billing_event"] = "IMPRESSIONS", ["optimization_goal"] = "POST_ENGAGEMENT",
             ["bid_strategy"] = "LOWEST_COST_WITHOUT_CAP", ["destination_type"] = "ON_POST", ["promoted_object"] = JsonSerializer.Serialize(new { page_id = q.PageId }), ["targeting"] = targeting,
             ["start_time"] = q.StartsAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture), ["end_time"] = q.EndsAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture), ["status"] = "PAUSED",
         }, ct);
