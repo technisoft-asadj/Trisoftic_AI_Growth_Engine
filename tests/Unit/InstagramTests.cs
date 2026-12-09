@@ -58,7 +58,7 @@ public sealed class InstagramTests
         var storage = new MemStorage();
         var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Messaging:PublicBaseUrl"] = "https://app.test", ["Messaging:LinkSecret"] = "secret", ["Publishing:Instagram:PollSeconds"] = "0.01", ["Publishing:Instagram:MaxWaitSeconds"] = "1",
+            ["Messaging:PublicBaseUrl"] = "https://app.test", ["Messaging:LinkSecret"] = "secret", ["Publishing:Instagram:PollSeconds"] = "0.01", ["Publishing:Instagram:MaxWaitSeconds"] = "1", ["Publishing:Instagram:MediaNotReadySeconds"] = "0.01",
         }).Build();
         var graph = new Graph(storage);
         return (new InstagramGraph(new Factory(graph), cfg, new PublicMedia(storage, cfg, new Clock(new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero)))), graph, storage);
@@ -85,6 +85,29 @@ public sealed class InstagramTests
         Assert.Contains("public-tmp/", graph.StoredAtCall[graph.Calls.IndexOf(create)]);   // the copy existed while Instagram fetched it
         Assert.Equal("c1", graph.Calls.Single(c => c.Path.EndsWith("/media_publish")).Form["creation_id"]);
         Assert.Empty(storage.Files);                                                          // and it is gone afterwards
+    }
+
+    private const string NotReady = "{\"error\":{\"message\":\"Media ID is not available\",\"code\":9007,\"error_subcode\":2207027}}";
+
+    [Fact]
+    public async Task Media_not_available_for_a_moment_is_asked_again_and_then_published()
+    {
+        var (ig, graph, _) = Make();
+        var publishCalls = 0;
+        graph.Override = c => c.Method == HttpMethod.Post && c.Path.EndsWith("/media_publish") && ++publishCalls <= 2 ? (HttpStatusCode.BadRequest, NotReady) : null;
+        var result = await ig.PublishAsync(Req("Hello", "Post", Picture()), default);
+        Assert.Equal("m99", result.ProviderPostId);
+        Assert.Equal(3, graph.Calls.Count(c => c.Path.EndsWith("/media_publish")));
+    }
+
+    [Fact]
+    public async Task Media_that_stays_unavailable_is_left_to_the_normal_retry_not_failed_for_good()
+    {
+        var (ig, graph, _) = Make();
+        graph.Override = c => c.Method == HttpMethod.Post && c.Path.EndsWith("/media_publish") ? (HttpStatusCode.BadRequest, NotReady) : null;
+        var e = await Assert.ThrowsAsync<PublishException>(() => ig.PublishAsync(Req("Hello", "Post", Picture()), default));
+        Assert.Equal(PublishErrorKind.Retryable, e.Kind);
+        Assert.Equal(4, graph.Calls.Count(c => c.Path.EndsWith("/media_publish")));
     }
 
     [Fact]

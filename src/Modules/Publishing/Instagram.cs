@@ -156,8 +156,7 @@ public sealed class InstagramGraph(IHttpClientFactory http, IConfiguration cfg, 
                 default: throw new PublishException(PublishErrorKind.Permanent, $"Instagram cannot publish '{r.Format}'.");
             }
             await WaitUntilReadyAsync(container, r.AccessToken, ct);
-            var published = await FacebookGraph.Send(() => http.CreateClient("facebook").PostAsync($"{Base}/{r.ExternalId}/media_publish",
-                new FormUrlEncodedContent(new Dictionary<string, string> { ["creation_id"] = container, ["access_token"] = r.AccessToken }), ct), ct);
+            var published = await PublishContainerAsync(r, container, ct);
             var id = published.TryGetProperty("id", out var i) ? i.GetString() : null;
             if (string.IsNullOrEmpty(id)) throw new PublishException(PublishErrorKind.Unknown, "Instagram did not return the id of the post; it may or may not have gone out.");
             string? url = null;
@@ -167,6 +166,28 @@ public sealed class InstagramGraph(IHttpClientFactory http, IConfiguration cfg, 
         }
         finally { foreach (var key in temp) { try { await media.DeleteAsync(key); } catch (Exception) { /* a leftover copy expires by itself and is harmless */ } } }
     }
+
+    /// <summary>Instagram sometimes reports an upload as FINISHED and then answers "Media ID is not available" for a few seconds. Nothing has been posted at that point, so asking again is safe; if it keeps happening the normal retry takes over.</summary>
+    private async Task<System.Text.Json.JsonElement> PublishContainerAsync(PostRequest r, string container, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await FacebookGraph.Send(() => http.CreateClient("facebook").PostAsync($"{Base}/{r.ExternalId}/media_publish",
+                    new FormUrlEncodedContent(new Dictionary<string, string> { ["creation_id"] = container, ["access_token"] = r.AccessToken }), ct), ct);
+            }
+            catch (PublishException ex) when (IsMediaNotReady(ex.Message))
+            {
+                if (attempt >= 4) throw new PublishException(PublishErrorKind.Retryable, "Instagram says the media is not ready yet.", TimeSpan.FromMinutes(2));
+                await Task.Delay(MediaNotReadyWait, ct);
+            }
+        }
+    }
+
+    public static bool IsMediaNotReady(string? message) => message?.Contains("Media ID is not available", StringComparison.OrdinalIgnoreCase) == true;
+
+    private TimeSpan MediaNotReadyWait => TimeSpan.FromSeconds(Math.Max(0.01, cfg.GetValue("Publishing:Instagram:MediaNotReadySeconds", 10.0)));
 
     private async Task<string> StoreImageAsync(MediaFile f, List<string> temp, CancellationToken ct)
     {
