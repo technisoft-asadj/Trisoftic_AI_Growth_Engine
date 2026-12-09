@@ -22,12 +22,17 @@ public sealed class ImageOptions
     /// <summary>Stability models are served from us-west-2 (us-east-1 only has editing tools).</summary>
     public string Region { get; set; } = "us-west-2";
     public string Model { get; set; } = "stability.stable-image-core-v1:1";
+    /// <summary>Which service makes the pictures: "Bedrock" (Stability) or "OpenAi" (an OpenAI-compatible service such as OpenRouter, using the Ai:OpenAi key and address). Blank = the first one that is set up.</summary>
+    public string? Provider { get; set; }
+    /// <summary>The picture model asked of the OpenAI-compatible service, e.g. qwen/qwen-image-3.</summary>
+    public string? OpenAiModel { get; set; }
     /// <summary>USD per picture, AWS list prices. An estimate: check the AWS bill and override here.</summary>
     public Dictionary<string, decimal> PricePerImageUsd { get; set; } = new()
     {
         ["stability.stable-image-core-v1:1"] = 0.04m,
         ["stability.sd3-5-large-v1:0"] = 0.08m,
         ["stability.stable-image-ultra-v1:1"] = 0.14m,
+        ["qwen/qwen-image-3"] = 0.03m,   // OpenRouter, as billed on 9 Dec 2026
     };
     /// <summary>A hard stop on how many pictures one product may make in a calendar month, whatever they cost.</summary>
     public int MaxPerProductPerMonth { get; set; } = 40;

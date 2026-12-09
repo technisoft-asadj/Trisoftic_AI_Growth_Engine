@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -56,6 +57,42 @@ public sealed class BedrockStabilityProvider(IOptions<AiOptions> options) : IIma
         if (!root.TryGetProperty("images", out var images) || images.ValueKind != JsonValueKind.Array || images.GetArrayLength() == 0 || images[0].GetString() is not { Length: > 0 } b64)
             throw new AiException("The image model returned no picture.", AiOutcome.Failed);
         return new ImageProviderResult(Convert.FromBase64String(b64), "image/png");
+    }
+}
+
+/// <summary>Pictures from an OpenAI-compatible service that has a /v1/images endpoint (OpenRouter: Qwen Image and others). Uses the Ai:OpenAi key and address.</summary>
+public sealed class OpenAiImageProvider(IHttpClientFactory http, IOptions<AiOptions> options) : IImageProvider
+{
+    public string Name => "OpenAi";
+    public bool IsConfigured => options.Value.OpenAi.Enabled && !string.IsNullOrWhiteSpace(options.Value.Images.OpenAiModel);
+    public string Model => options.Value.Images.OpenAiModel ?? "";
+
+    /// <summary>The two ultra-wide shapes are not offered by these models; the nearest ones are.</summary>
+    public static string Shape(string aspectRatio) => aspectRatio switch { "21:9" => "16:9", "9:21" => "9:16", var s => s };
+
+    public async Task<ImageProviderResult> GenerateAsync(ImageProviderRequest r, CancellationToken ct)
+    {
+        var o = options.Value.OpenAi;
+        var client = http.CreateClient("openai");
+        client.Timeout = TimeSpan.FromSeconds(180);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{o.BaseUrl!.TrimEnd('/')}/v1/images");
+        req.Headers.Authorization = new("Bearer", o.ApiKey);
+        req.Content = JsonContent.Create(new { model = Model, prompt = r.Prompt + " Avoid: " + r.NegativePrompt + ".", aspect_ratio = Shape(r.AspectRatio) });
+        HttpResponseMessage res;
+        try { res = await client.SendAsync(req, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { throw new AiException($"Image request failed: {ex.Message}", AiOutcome.Failed, ex); }
+        using (res)
+        {
+            var text = await res.Content.ReadAsStringAsync(ct);
+            if (!res.IsSuccessStatusCode)
+                throw new AiException($"Image request failed: the service returned {(int)res.StatusCode}" + (res.StatusCode == System.Net.HttpStatusCode.PaymentRequired ? " (out of credits)" : ""), AiOutcome.Failed);
+            using var doc = JsonDocument.Parse(text);
+            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array || data.GetArrayLength() == 0
+                || !data[0].TryGetProperty("b64_json", out var b64) || b64.GetString() is not { Length: > 0 } b)
+                throw new AiException("The image model returned no picture.", AiOutcome.Failed);
+            var type = data[0].TryGetProperty("media_type", out var m) && m.GetString() is { Length: > 0 } t ? t : "image/png";
+            return new ImageProviderResult(Convert.FromBase64String(b), type);
+        }
     }
 }
 
@@ -134,8 +171,8 @@ public sealed class ImageGenerator(
         var k = await knowledge.GetApprovedAsync(r.ProductId, ct);
         if (k is null) return new Error("grounding.no_approved_profile", "This product has no approved profile yet. Submit and approve a profile before generating pictures.", ErrorKind.Conflict);
 
-        var provider = providers.FirstOrDefault(p => p.IsConfigured);
-        if (provider is null) return new Error("image.not_configured", "AI pictures are not set up: they need AWS Bedrock (Ai:Bedrock:Region).", ErrorKind.Conflict);
+        var provider = providers.FirstOrDefault(p => p.IsConfigured && (string.IsNullOrWhiteSpace(opt.Images.Provider) || p.Name.Equals(opt.Images.Provider, StringComparison.OrdinalIgnoreCase)));
+        if (provider is null) return new Error("image.not_configured", "AI pictures are not set up: they need AWS Bedrock (Ai:Bedrock:Region) or an OpenAI-compatible picture model (Ai:Images:OpenAiModel).", ErrorKind.Conflict);
         var model = provider.Model;
 
         if (await pause.IsPausedAsync(PauseScope.Ai, ct)) throw await Blocked(provider.Name, model, r.ProductId, AiOutcome.Paused, "AI generation is paused by an administrator");
