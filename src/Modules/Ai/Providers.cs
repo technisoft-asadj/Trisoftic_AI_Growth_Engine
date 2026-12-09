@@ -116,12 +116,14 @@ public sealed class OpenAiProvider(IHttpClientFactory http, IOptions<AiOptions> 
         var client = http.CreateClient("openai");
         using var req = new HttpRequestMessage(HttpMethod.Post, $"{o.BaseUrl!.TrimEnd('/')}/v1/chat/completions");
         req.Headers.Authorization = new("Bearer", o.ApiKey);
-        req.Content = JsonContent.Create(new
+        var body = new Dictionary<string, object>
         {
-            model,
-            max_completion_tokens = maxTokens,
-            messages = new object[] { new { role = "system", content = system }, new { role = "user", content = user } },
-        });
+            ["model"] = model,
+            ["max_completion_tokens"] = maxTokens,
+            ["messages"] = new object[] { new { role = "system", content = system }, new { role = "user", content = user } },
+        };
+        if (o.NoReasoning) body["reasoning"] = new { enabled = false };
+        req.Content = JsonContent.Create(body);
 
         HttpResponseMessage res;
         try { res = await client.SendAsync(req, ct); }

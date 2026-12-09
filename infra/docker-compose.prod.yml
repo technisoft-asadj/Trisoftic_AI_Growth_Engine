@@ -20,6 +20,10 @@ x-app-env: &app-env
   Ai__DefaultProvider: ${AI_PROVIDER:-Anthropic}   # Anthropic | OpenAi | Bedrock
   Ai__Anthropic__ApiKey: ${ANTHROPIC_API_KEY:-}
   Ai__OpenAi__ApiKey: ${OPENAI_API_KEY:-}
+  Ai__OpenAi__BaseUrl: ${OPENAI_BASE_URL:-https://api.openai.com}   # any OpenAI-compatible service, e.g. https://openrouter.ai/api
+  Ai__OpenAi__NoReasoning: ${OPENAI_NO_REASONING:-false}   # true for OpenRouter reasoning models
+  Ai__OpenAi__Models__Draft: ${OPENAI_MODEL_DRAFT:-}
+  Ai__OpenAi__Models__Strategy: ${OPENAI_MODEL_STRATEGY:-}
   Ai__Bedrock__Region: ${AWS_REGION:-}
   AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
   AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}

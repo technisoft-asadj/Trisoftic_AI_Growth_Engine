@@ -8,6 +8,8 @@ public sealed class ProviderOptions
     /// <summary>AWS region (Bedrock only). Credentials come from the standard AWS chain (env, profile, instance/task role).</summary>
     public string? Region { get; set; }
     public string? BaseUrl { get; set; }
+    /// <summary>OpenAI-compatible services only: ask the service not to spend the answer's token budget on hidden reasoning (OpenRouter's "reasoning" field). The real OpenAI API rejects the field, so it is off by default.</summary>
+    public bool NoReasoning { get; set; }
     /// <summary>Tier name (Draft/Strategy) -> model id.</summary>
     public Dictionary<string, string> Models { get; set; } = [];
     public bool Enabled => !string.IsNullOrWhiteSpace(ApiKey) && Models.Count > 0;
@@ -63,6 +65,7 @@ public sealed class AiOptions
         ["claude-opus-4-6"] = new() { InputPerMTok = 5m, OutputPerMTok = 25m },
         ["claude-sonnet-4-6"] = new() { InputPerMTok = 3m, OutputPerMTok = 15m },
         ["claude-haiku-4-5"] = new() { InputPerMTok = 1m, OutputPerMTok = 5m },
+        ["qwen/qwen3.7-plus"] = new() { InputPerMTok = 0.23m, OutputPerMTok = 0.92m },   // OpenRouter list price
     };
 
     /// <summary>Estimate only. Bedrock bills separately from first-party; the same list prices are used unless overridden under Ai:Prices.</summary>
