@@ -32,7 +32,7 @@ public sealed class PlanOps(PlanningDbContext db, IProductKnowledge knowledge, I
     IContentDrafter drafter, IContentPlanner content, HookTestService tests, LearningService register, IAssetCatalog assets, IImageMaker maker, IClock clock, IAuditWriter audit, ITrackedLinks links, GrowthService growth)
 {
     private static readonly Regex Placeholder = new(@"\[[^\]\r\n]{2,60}\]", RegexOptions.Compiled);
-    private const int AiAttempts = 2;
+    private const int AiAttempts = 4;
 
     private static OpError FromAi(AiException ex)
         => new(ex.Outcome switch { AiOutcome.BudgetBlocked => 402, AiOutcome.Paused => 503, AiOutcome.Refused => 422, _ => 502 }, ex.Message, Outcome: ex.Outcome.ToString());
@@ -124,12 +124,18 @@ public sealed class PlanOps(PlanningDbContext db, IProductKnowledge knowledge, I
                         (string.IsNullOrWhiteSpace(slot.Guidance) ? "" : $"\nA reviewer rejected the previous draft of this post for these reasons. Do not repeat them: {slot.Guidance}");
             var media = await ChooseMediaAsync(plan, slot, policy ?? new MediaPolicy(true, true), ct);
             if (media.Describe is not null) brief += $"\nA {media.Describe} will be published with this post. Write only the text that goes with it. Do not describe what it shows beyond that, and never call an illustration a screenshot or real gameplay.";
-            Result<DraftedContent> res;
-            try { res = await drafter.DraftPostAsync(plan.ProductId, brief, plan.Channel, plan.Language, ct); }
-            catch (AiException ex) { return Op<DraftSlotResult>.Fail(FromAi(ex)); }
-            if (!res.IsSuccess) return Op<DraftSlotResult>.Fail(FromResult(res.Error!));
-            var d = res.Value!;
-            var ph = Placeholder.Match(d.Body);
+            Result<DraftedContent> res; DraftedContent d; System.Text.RegularExpressions.Match ph;
+            var askAgain = brief;
+            for (var tries = 1; ; tries++)
+            {
+                try { res = await drafter.DraftPostAsync(plan.ProductId, askAgain, plan.Channel, plan.Language, ct); }
+                catch (AiException ex) { return Op<DraftSlotResult>.Fail(FromAi(ex)); }
+                if (!res.IsSuccess) return Op<DraftSlotResult>.Fail(FromResult(res.Error!));
+                d = res.Value!; ph = Placeholder.Match(d.Body);
+                if (!ph.Success || tries >= 3) break;
+                // some models write [email] or [phone] where a detail is missing: ask once more for text without any
+                askAgain = brief + $"\nYour previous text contained the placeholder {ph.Value}. Write the post again with no square-bracket placeholders at all; leave out any detail you were not given.";
+            }
             if (ph.Success) return Op<DraftSlotResult>.Fail(new OpError(422, $"The draft contains a placeholder ({ph.Value}) because the profile lacks that information. Add it to the product profile (for example the store link as a fact), approve the profile, then try again."));
 
             // the product's own links in the text become tracked short links before the text is approved, so the approved text is exactly what goes out

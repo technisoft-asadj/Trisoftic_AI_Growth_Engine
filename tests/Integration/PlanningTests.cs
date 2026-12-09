@@ -100,7 +100,7 @@ public sealed class PlanningTests(TestHost host)
 
         // ---- draft: a placeholder is refused and leaves the slot free to retry ----
         var slotIds = slots.Select(s => s.GetProperty("id").GetGuid()).ToList();
-        Script(PostWithPlaceholder);
+        Script(PostWithPlaceholder, PostWithPlaceholder, PostWithPlaceholder);
         var bad = await admin.PostAsync($"/api/v1/plans/{planId}/slots/{slotIds[0]}/draft", null);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode); Assert.Contains("placeholder", await bad.Content.ReadAsStringAsync());
         Script(Post, Post, Post);
@@ -239,7 +239,7 @@ public sealed class PlanningTests(TestHost host)
             Assert.Contains("not in the leaderboard", FakeAiProvider.Prompts[1], StringComparison.OrdinalIgnoreCase);
 
             // a planner that keeps inventing figures is refused, and no plan is saved
-            Script(PlanJson(3, "Tips averaged 99 engagements."), PlanJson(3, "Tips averaged 99 engagements."));
+            Script(Enumerable.Repeat(PlanJson(3, "Tips averaged 99 engagements."), 4).ToArray());
             var refused = await admin.PostAsJsonAsync($"/api/v1/products/{pid}/plans", NewPlan(Clock.UtcNow));
             Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
             Assert.Contains("99", await refused.Content.ReadAsStringAsync());
@@ -331,7 +331,7 @@ public sealed class PlanningTests(TestHost host)
         Assert.Single(FakeAiProvider.Script);
 
         // a planner that returns the wrong number of posts twice is not trusted
-        Script(PlanJson(2), PlanJson(2));
+        Script(PlanJson(2), PlanJson(2), PlanJson(2), PlanJson(2));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsJsonAsync($"/api/v1/products/{pid}/plans", NewPlan(Clock.UtcNow))).StatusCode);
 
         var cats = await admin.GetFromJsonAsync<JsonElement>("/api/v1/product-categories", Json);
