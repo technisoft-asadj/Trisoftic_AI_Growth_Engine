@@ -23,6 +23,7 @@ public static class AiModule
         s.AddScoped<IAiProvider, OpenAiProvider>();
         s.AddScoped<IAiGenerator, AiGenerator>();
         s.AddSingleton<IImageProvider, BedrockStabilityProvider>();
+        s.AddSingleton<IImageProvider, OpenAiImageProvider>();
         s.AddScoped<ImageGenerator>();
         s.AddScoped<ICommentTriage, CommentTriage>();
         s.AddScoped<GroundedGenerator>();

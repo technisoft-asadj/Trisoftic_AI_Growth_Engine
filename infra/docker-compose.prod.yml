@@ -22,6 +22,8 @@ x-app-env: &app-env
   Ai__OpenAi__ApiKey: ${OPENAI_API_KEY:-}
   Ai__OpenAi__BaseUrl: ${OPENAI_BASE_URL:-https://api.openai.com}   # any OpenAI-compatible service, e.g. https://openrouter.ai/api
   Ai__OpenAi__NoReasoning: ${OPENAI_NO_REASONING:-false}   # true for OpenRouter reasoning models
+  Ai__Images__Provider: ${IMAGE_PROVIDER:-}   # Bedrock | OpenAi; blank = the first one set up
+  Ai__Images__OpenAiModel: ${IMAGE_MODEL_OPENAI:-}   # e.g. qwen/qwen-image-3 on OpenRouter
   Ai__OpenAi__Models__Draft: ${OPENAI_MODEL_DRAFT:-}
   Ai__OpenAi__Models__Strategy: ${OPENAI_MODEL_STRATEGY:-}
   Ai__Bedrock__Region: ${AWS_REGION:-}
