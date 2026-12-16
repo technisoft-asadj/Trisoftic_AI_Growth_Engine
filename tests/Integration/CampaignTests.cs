@@ -66,13 +66,25 @@ public sealed class CampaignTests(TestHost host)
         var draft = await LatestAsync(admin, pid);
         var id = draft.GetProperty("id").GetGuid();
         Assert.Equal("Draft", draft.GetProperty("status").GetString()); Assert.Equal(2100m, draft.GetProperty("total").GetDecimal()); Assert.Equal(3, draft.GetProperty("ads").GetArrayLength());
-        Assert.DoesNotContain(FakeMarketingApi.Campaigns, c => c.Ads.Any(a => a.LinkUrl.Contains(id.ToString("N"))));   // nothing at Meta yet
+        string pageId;
+        using (var scope = host.Services.CreateScope()) pageId = scope.ServiceProvider.GetRequiredService<PublishingDbContext>().Accounts.Single(a => a.ProductId == pid).ExternalId;
+        Assert.DoesNotContain(FakeMarketingApi.Campaigns, c => c.PageId == pageId);   // nothing at Meta yet
+
+        // a game Meta does not know as an Android app cannot be advertised: say so and keep the draft
+        FakeMarketingApi.AppRegistered = false;
+        try
+        {
+            var refused = await admin.PostAsync($"/api/v1/publishing/products/{pid}/campaigns/{id}/start", null);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode); Assert.Contains("com.test.ludo", await refused.Content.ReadAsStringAsync());
+        }
+        finally { FakeMarketingApi.AppRegistered = true; }
+        Assert.Equal("Draft", (await LatestAsync(admin, pid)).GetProperty("status").GetString());
 
         var start = await admin.PostAsync($"/api/v1/publishing/products/{pid}/campaigns/{id}/start", null);
         Assert.True(start.IsSuccessStatusCode, await start.Content.ReadAsStringAsync());
-        var sent = FakeMarketingApi.Campaigns.Single(c => c.Ads.Any(a => a.LinkUrl.Contains(id.ToString("N"))));
-        Assert.Equal(210000, sent.LifetimeBudgetMinor); Assert.Equal("DOWNLOAD", sent.CallToAction); Assert.Equal(new[] { "PK" }, sent.Countries);
-        Assert.All(sent.Ads, a => { Assert.StartsWith("https://play.google.com/store/apps/details?id=com.test.ludo&referrer=", a.LinkUrl); Assert.NotEmpty(a.Image); });
+        var sent = FakeMarketingApi.Campaigns.Single(c => c.PageId == pageId);
+        Assert.Equal(210000, sent.LifetimeBudgetMinor); Assert.Equal("INSTALL_MOBILE_APP", sent.CallToAction); Assert.Equal("555", sent.App.Id); Assert.Equal(new[] { "PK" }, sent.Countries);
+        Assert.All(sent.Ads, a => { Assert.Equal(sent.App.StoreUrl, a.LinkUrl); Assert.NotEmpty(a.Image); });
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/v1/publishing/products/{pid}/campaigns/{id}/start", null)).StatusCode);
 
         string campaignId; List<CampaignAd> ads;
@@ -88,6 +100,11 @@ public sealed class CampaignTests(TestHost host)
         Assert.Equal(70, now.GetProperty("clicks").GetInt64()); Assert.Equal(195m, now.GetProperty("spend").GetDecimal());
         Assert.Equal(new[] { false, true, false }, now.GetProperty("ads").EnumerateArray().Select(a => a.GetProperty("paused").GetBoolean()).ToArray());   // the third was not shown enough to judge
         Assert.Contains(ads[1].AdId, FakeMarketingApi.Stopped);
+
+        // Meta may refuse ads after accepting them; the card has to say so
+        FakeMarketingApi.Problems[campaignId] = ads.Select(a => new AdProblem(a.AdId, "The creative needs a different objective")).ToList();
+        using (var scope = host.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<CampaignSync>().RunAsync(default);
+        Assert.StartsWith("Meta rejected every ad", (await LatestAsync(admin, pid)).GetProperty("note").GetString());
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/v1/publishing/products/{pid}/campaigns/{id}/stop", null)).StatusCode);
         Assert.Equal("Stopped", (await LatestAsync(admin, pid)).GetProperty("status").GetString());

@@ -75,7 +75,11 @@ public interface IMarketingApi
     Task<(AdInsights? Insights, string? Error)> GetInsightsAsync(string campaignId, CancellationToken ct);
     /// <summary>Pauses the campaign. Null when done, otherwise the reason.</summary>
     Task<string?> StopAsync(string campaignId, CancellationToken ct);
-    /// <summary>Creates a link-click campaign with several ads. All or nothing: on any refusal the campaign is left paused.</summary>
+    /// <summary>The app with this Google Play package that the ad account may advertise; both values null when there is none.</summary>
+    Task<(MetaApp? App, string? Error)> FindAppAsync(string adAccountId, string packageName, CancellationToken ct);
+    /// <summary>Ads Meta refuses to show. It accepts an ad when it is created and may reject it afterwards.</summary>
+    Task<(IReadOnlyList<AdProblem>? Problems, string? Error)> GetAdProblemsAsync(string campaignId, CancellationToken ct);
+    /// <summary>Creates an app-promotion campaign with several ads. All or nothing: on any refusal the campaign is left paused.</summary>
     Task<(CampaignIds? Ids, string? Error)> CreateCampaignAsync(CampaignRequest request, CancellationToken ct);
     Task<(IReadOnlyList<AdResult>? Results, string? Error)> GetAdResultsAsync(string campaignId, CancellationToken ct);
 }
@@ -369,7 +373,7 @@ public sealed class MetaMarketingApi(IHttpClientFactory http, IConfiguration cfg
         var act = $"act_{q.AdAccountId}";
         var (camp, e1) = await CallAsync(HttpMethod.Post, $"{act}/campaigns", new()
         {
-            ["name"] = q.Name, ["objective"] = "OUTCOME_TRAFFIC", ["status"] = "PAUSED", ["special_ad_categories"] = "[]", ["buying_type"] = "AUCTION", ["is_adset_budget_sharing_enabled"] = "false",
+            ["name"] = q.Name, ["objective"] = "OUTCOME_APP_PROMOTION", ["status"] = "PAUSED", ["special_ad_categories"] = "[]", ["buying_type"] = "AUCTION", ["is_adset_budget_sharing_enabled"] = "false",
         }, ct);
         if (camp is not { } c || !c.TryGetProperty("id", out var cid)) return (null, "Campaign: " + e1);
         var campaignId = cid.GetString()!;
@@ -387,6 +391,8 @@ public sealed class MetaMarketingApi(IHttpClientFactory http, IConfiguration cfg
         var (set, e2) = await CallAsync(HttpMethod.Post, $"{act}/adsets", new()
         {
             ["name"] = q.Name, ["campaign_id"] = campaignId, ["lifetime_budget"] = q.LifetimeBudgetMinor.ToString(CultureInfo.InvariantCulture), ["billing_event"] = "IMPRESSIONS", ["optimization_goal"] = "LINK_CLICKS",
+            // Meta shows an ad that leads to Google Play only when the ad set names the app it promotes
+            ["promoted_object"] = JsonSerializer.Serialize(new { application_id = q.App.Id, object_store_url = q.App.StoreUrl }),
             ["bid_strategy"] = "LOWEST_COST_WITHOUT_CAP", ["targeting"] = JsonSerializer.Serialize(targeting),
             ["start_time"] = q.StartsAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture), ["end_time"] = q.EndsAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture), ["status"] = "PAUSED",
         }, ct);
@@ -415,6 +421,36 @@ public sealed class MetaMarketingApi(IHttpClientFactory http, IConfiguration cfg
         var (on2, e7) = await CallAsync(HttpMethod.Post, campaignId, new() { ["status"] = "ACTIVE" }, ct);
         if (on2 is null) return await Fail("Switching the campaign on", e7);
         return (new CampaignIds(campaignId, sid.GetString()!, adIds), null);
+    }
+
+    public async Task<(MetaApp? App, string? Error)> FindAppAsync(string adAccountId, string packageName, CancellationToken ct)
+    {
+        var (j, e) = await CallAsync(HttpMethod.Get, $"act_{adAccountId}/advertisable_applications?fields=id,object_store_urls&limit=200", null, ct);
+        if (j is not { } r) return (null, e);
+        if (r.TryGetProperty("data", out var data))
+            foreach (var app in data.EnumerateArray())
+            {
+                if (!app.TryGetProperty("id", out var id) || !app.TryGetProperty("object_store_urls", out var urls) || urls.ValueKind != JsonValueKind.Object) continue;
+                foreach (var url in urls.EnumerateObject().Select(x => x.Value.ValueKind == JsonValueKind.String ? x.Value.GetString() : null))
+                    if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Host == "play.google.com" && u.Query.TrimStart('?').Split('&').Contains("id=" + packageName))
+                        return (new MetaApp(id.GetString()!, url!), null);
+            }
+        return (null, null);
+    }
+
+    public async Task<(IReadOnlyList<AdProblem>? Problems, string? Error)> GetAdProblemsAsync(string campaignId, CancellationToken ct)
+    {
+        var (j, e) = await CallAsync(HttpMethod.Get, $"{campaignId}/ads?fields=effective_status,issues_info&limit=50", null, ct);
+        if (j is not { } r) return (null, e);
+        var list = new List<AdProblem>();
+        if (r.TryGetProperty("data", out var data))
+            foreach (var ad in data.EnumerateArray())
+            {
+                if (!ad.TryGetProperty("effective_status", out var st) || st.GetString() is not ("WITH_ISSUES" or "DISAPPROVED")) continue;
+                var why = ad.TryGetProperty("issues_info", out var issues) && issues.ValueKind == JsonValueKind.Array && issues.GetArrayLength() > 0 && issues[0].TryGetProperty("error_summary", out var s) ? s.GetString() : null;
+                list.Add(new AdProblem(ad.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "", why ?? "Meta's review refused it"));
+            }
+        return (list, null);
     }
 
     public async Task<(IReadOnlyList<AdResult>? Results, string? Error)> GetAdResultsAsync(string campaignId, CancellationToken ct)

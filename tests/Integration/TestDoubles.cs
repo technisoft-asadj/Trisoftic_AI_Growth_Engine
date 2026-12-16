@@ -222,6 +222,12 @@ public sealed class FakeMarketingApi : TriSoftic.GrowthEngine.Modules.Publishing
     public static volatile string Currency = "USD";
     public static volatile int MinDaily;
     public static readonly System.Collections.Concurrent.ConcurrentBag<TriSoftic.GrowthEngine.Modules.Publishing.CampaignRequest> Campaigns = [];
+    public static volatile bool AppRegistered = true;
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<TriSoftic.GrowthEngine.Modules.Publishing.AdProblem>> Problems = new();
+    public Task<(TriSoftic.GrowthEngine.Modules.Publishing.MetaApp? App, string? Error)> FindAppAsync(string adAccountId, string packageName, CancellationToken ct)
+        => Task.FromResult((AppRegistered ? new TriSoftic.GrowthEngine.Modules.Publishing.MetaApp("555", "http://play.google.com/store/apps/details?id=" + packageName) : null, (string?)null));
+    public Task<(IReadOnlyList<TriSoftic.GrowthEngine.Modules.Publishing.AdProblem>? Problems, string? Error)> GetAdProblemsAsync(string campaignId, CancellationToken ct)
+        => Task.FromResult(((IReadOnlyList<TriSoftic.GrowthEngine.Modules.Publishing.AdProblem>?)(Problems.TryGetValue(campaignId, out var p) ? p : []), (string?)null));
     public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<TriSoftic.GrowthEngine.Modules.Publishing.AdResult>> AdResults = new();
     public Task<(TriSoftic.GrowthEngine.Modules.Publishing.CampaignIds? Ids, string? Error)> CreateCampaignAsync(TriSoftic.GrowthEngine.Modules.Publishing.CampaignRequest request, CancellationToken ct)
     {

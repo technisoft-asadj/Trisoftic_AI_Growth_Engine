@@ -81,7 +81,10 @@ public sealed class CampaignAd
 
 public sealed record CampaignCreative(int Number, string Headline, string PrimaryText, string Description, string LinkUrl, byte[] Image);
 public sealed record CampaignRequest(string AdAccountId, string PageId, string? InstagramUserId, string Name, long LifetimeBudgetMinor, DateTimeOffset StartsAt, DateTimeOffset EndsAt,
-    IReadOnlyList<string> Countries, string CallToAction, IReadOnlyList<CampaignCreative> Ads);
+    IReadOnlyList<string> Countries, string CallToAction, IReadOnlyList<CampaignCreative> Ads, MetaApp App);
+/// <summary>An Android app registered with Meta that the ad account may advertise; StoreUrl is the Google Play address exactly as Meta holds it.</summary>
+public sealed record MetaApp(string Id, string StoreUrl);
+public sealed record AdProblem(string AdId, string Message);
 public sealed record CampaignIds(string CampaignId, string AdSetId, IReadOnlyDictionary<int, string> AdIds);
 public sealed record AdResult(string AdId, long SpendMinor, long Impressions, long Clicks);
 
@@ -406,6 +409,15 @@ public sealed class CampaignService(PublishingDbContext db, IMarketingApi api, I
         var package = CampaignLogic.PackageOf(k?.Identifiers);
         if (k is null || package is null) return (false, "The product needs an approved profile and a Google Play package name.");
 
+        MetaApp? app = null;
+        if (!isGoogle)
+        {
+            var (found, lookupError) = await api.FindAppAsync(c.AdAccountId, package, ct);
+            if (lookupError is not null) return (false, "Meta would not list the apps this ad account may advertise: " + lookupError);
+            if (found is null) return (false, $"{k.ProductName} is not registered with Meta as an Android app for this ad account. In Meta for Developers, add an app with the Android platform and package name {package}, and allow this ad account to advertise it.");
+            app = found;
+        }
+
         var ads = Ads(c);
         var creatives = new List<CampaignCreative>();
         foreach (var a in isGoogle ? [] : ads)
@@ -414,7 +426,7 @@ public sealed class CampaignService(PublishingDbContext db, IMarketingApi api, I
             if (stream is null) return (false, $"The picture of ad {a.Number} is no longer available. Write the ads again.");
             using var bytes = new MemoryStream();
             await stream.CopyToAsync(bytes, ct);
-            creatives.Add(new CampaignCreative(a.Number, a.Headline, a.PrimaryText, a.Description, CampaignLogic.StoreLink(package, c.Id, a.Number), bytes.ToArray()));
+            creatives.Add(new CampaignCreative(a.Number, a.Headline, a.PrimaryText, a.Description, app!.StoreUrl, bytes.ToArray()));
         }
 
         // claim the draft first, so two clicks can never create two campaigns
@@ -440,7 +452,7 @@ public sealed class CampaignService(PublishingDbContext db, IMarketingApi api, I
         {
             starts = clock.UtcNow.AddMinutes(10); ends = starts.AddDays(c.Days);
             var (made, problem) = await api.CreateCampaignAsync(new CampaignRequest(c.AdAccountId, page!.ExternalId, instagram?.ExternalId, name, c.TotalMinor, starts, ends,
-                BoostLogic.CleanCountries(c.Countries), k.Kind.Equals("Game", StringComparison.OrdinalIgnoreCase) ? "PLAY_GAME" : "DOWNLOAD", creatives), CancellationToken.None);
+                BoostLogic.CleanCountries(c.Countries), "INSTALL_MOBILE_APP", creatives, app!), CancellationToken.None);
             error = made is null ? problem ?? "Meta refused the campaign" : null;
             if (made is not null)
             {
@@ -517,6 +529,14 @@ public sealed class CampaignSync(PublishingDbContext db, IMarketingApi api, IGoo
                             await audit.WriteAsync(new AuditEntry("campaign.ad.paused", "AdCampaign", c.Id.ToString(), c.ProductId, $"Paused ad {weak.Number}: clicked less than half as often as the best ad"), ct);
                         }
                 c.AdsJson = JsonSerializer.Serialize(ads, CampaignLogic.Json);
+            }
+            var (problems, _) = await api.GetAdProblemsAsync(c.CampaignId, ct);
+            if (problems is not null)
+            {
+                var note = problems.Count == 0 ? null
+                    : problems.Count >= ads.Count ? $"Meta rejected every ad, so nothing is being shown: {problems[0].Message}. Press Stop now."
+                    : $"Meta rejected {problems.Count} of {ads.Count} ads: {problems[0].Message}.";
+                c.Note = note is { Length: > 2000 } ? note[..2000] : note;
             }
             if (c.SpendMinor >= c.TotalMinor)
             {

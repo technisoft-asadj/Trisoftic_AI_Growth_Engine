@@ -122,6 +122,8 @@ public sealed class PlanOps(PlanningDbContext db, IProductKnowledge knowledge, I
             var brief = $"{plan.Channel} post {slot.Position} of {all.Count} in a plan called \"{plan.Name}\". Plan goal: {plan.Goal}\nAngle for THIS post: {slot.Angle}\nGuidance: {slot.Brief}\n" +
                         $"The other posts in the series cover: {others}. Do not repeat their openings or points.\nKeep it short (under 600 characters), in the brand voice. If the facts include the product's store link, end with it exactly; never write a placeholder such as [link]." +
                         (string.IsNullOrWhiteSpace(slot.Guidance) ? "" : $"\nA reviewer rejected the previous draft of this post for these reasons. Do not repeat them: {slot.Guidance}");
+            var store = await knowledge.GetApprovedAsync(plan.ProductId, ct) is { } approved ? AutopilotGates.StoreLink(approved) : null;
+            if (store is not null) brief += $"\nThe product's store link is {store}";
             var media = await ChooseMediaAsync(plan, slot, policy ?? new MediaPolicy(true, true), ct);
             if (media.Describe is not null) brief += $"\nA {media.Describe} will be published with this post. Write only the text that goes with it. Do not describe what it shows beyond that, and never call an illustration a screenshot or real gameplay.";
             Result<DraftedContent> res; DraftedContent d; System.Text.RegularExpressions.Match ph;
@@ -138,8 +140,15 @@ public sealed class PlanOps(PlanningDbContext db, IProductKnowledge knowledge, I
             }
             if (ph.Success) return Op<DraftSlotResult>.Fail(new OpError(422, $"The draft contains a placeholder ({ph.Value}) because the profile lacks that information. Add it to the product profile (for example the store link as a fact), approve the profile, then try again."));
 
+            // a Facebook post always carries the download link, even when the model leaves it out (Instagram captions cannot be clicked)
+            var body = d.Body;
+            if (store is not null && string.Equals(plan.Channel, "Facebook", StringComparison.OrdinalIgnoreCase) && !body.Contains(store, StringComparison.OrdinalIgnoreCase))
+            {
+                var withLink = body.TrimEnd() + "\n\nGet it on Google Play: " + store;
+                if (withLink.Length <= AutopilotGates.MaxChars) body = withLink;
+            }
             // the product's own links in the text become tracked short links before the text is approved, so the approved text is exactly what goes out
-            var (text, linkIds) = await TrackLinksAsync(plan, slot.Position, d.Body, ct);
+            var (text, linkIds) = await TrackLinksAsync(plan, slot.Position, body, ct);
             // a few hashtags from the product's playbook go on Facebook posts too (fewer than Instagram: Facebook rewards a handful, and the gate allows five)
             if (string.Equals(plan.Channel, "Facebook", StringComparison.OrdinalIgnoreCase) && text.Length < 1800 && GrowthLogic.Pick(await growth.GetSetsAsync(plan.ProductId, ct), text, slot.ScheduledFor.DayOfYear * 24 + slot.ScheduledFor.Hour, GrowthLogic.FacebookTagsPerPost) is { Count: > 0 } fbTags)
                 text = text.TrimEnd() + "\n\n" + string.Join(' ', fbTags);
