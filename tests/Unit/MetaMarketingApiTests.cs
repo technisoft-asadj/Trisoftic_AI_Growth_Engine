@@ -53,5 +53,7 @@ public sealed class MetaMarketingApiTests
         Assert.DoesNotContain("daily_budget", adSet);
         Assert.Contains("end_time=", adSet);
         Assert.Contains("\"advantage_audience\":0", adSet);
+        Assert.Contains("billing_event=IMPRESSIONS", adSet);
+        Assert.Contains("optimization_goal=POST_ENGAGEMENT", adSet);
     }
 }

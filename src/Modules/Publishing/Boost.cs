@@ -337,7 +337,9 @@ public sealed class MetaMarketingApi(IHttpClientFactory http, IConfiguration cfg
         var targeting = JsonSerializer.Serialize(new { geo_locations = new { countries = q.Countries }, age_min = 18, age_max = 65, targeting_automation = new { advantage_audience = 0 }, publisher_platforms = new[] { "facebook" }, facebook_positions = new[] { "feed" } });
         var (set, e2) = await CallAsync(HttpMethod.Post, $"{act}/adsets", new()
         {
-            ["name"] = q.Name, ["campaign_id"] = campaignId, ["lifetime_budget"] = q.SpendCapMinor.ToString(CultureInfo.InvariantCulture),   // a campaign spend_cap cannot be below 100 USD, so the ceiling lives here ["billing_event"] = "IMPRESSIONS", ["optimization_goal"] = "POST_ENGAGEMENT",
+            // a campaign spend_cap cannot be below 100 USD, so the ceiling lives here
+            ["name"] = q.Name, ["campaign_id"] = campaignId, ["lifetime_budget"] = q.SpendCapMinor.ToString(CultureInfo.InvariantCulture),
+            ["billing_event"] = "IMPRESSIONS", ["optimization_goal"] = "POST_ENGAGEMENT",
             ["bid_strategy"] = "LOWEST_COST_WITHOUT_CAP", ["destination_type"] = "ON_POST", ["promoted_object"] = JsonSerializer.Serialize(new { page_id = q.PageId }), ["targeting"] = targeting,
             ["start_time"] = q.StartsAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture), ["end_time"] = q.EndsAt.ToString("yyyy-MM-ddTHH:mm:ssK", CultureInfo.InvariantCulture), ["status"] = "PAUSED",
         }, ct);
