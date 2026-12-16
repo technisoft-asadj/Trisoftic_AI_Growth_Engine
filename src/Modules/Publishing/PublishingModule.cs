@@ -51,7 +51,10 @@ public static class PublishingModule
         s.AddScoped<CampaignSync>();
         s.AddScoped<IPaidState, PaidStateReader>();
         s.AddScoped<IMarketingApi, MetaMarketingApi>();
+        s.AddHttpClient("google-ads", h => h.Timeout = TimeSpan.FromSeconds(60)).RemoveAllLoggers();   // the sign-in request carries secrets
+        s.AddScoped<IGoogleAdsApi, GoogleAdsApi>();
         s.AddScoped<IJobHandler, BoostHandler>();
+        s.AddScoped<IJobHandler, CampaignSyncHandler>();
         s.AddScoped<IPostPerformanceReader, PostPerformanceReader>();
         if (runScheduler || c.GetValue<bool>("Jobs:RunInProcess")) s.AddHostedService<PublishingScheduler>();
         return s;

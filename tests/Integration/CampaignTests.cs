@@ -115,6 +115,49 @@ public sealed class CampaignTests(TestHost host)
         (await admin.PostAsync($"/api/v1/publishing/products/{pid}/campaigns/{id}/stop", null)).EnsureSuccessStatusCode();
     }
 
+    private static string GoogleAnswer(string headline) => $$"""{"strategy":"Three angles.","headlines":["{{headline}}","Ludo on one phone"],"descriptions":["Two players can play on a single phone using pass-and-play."],"factRefs":["f-friends"]}""";
+
+    [Fact]
+    public async Task A_Google_campaign_is_paused_by_the_tool_when_it_reaches_its_total()
+    {
+        var (pid, admin) = await ProductAsync();
+        FakeGoogleAdsApi.Configured = true;
+        try
+        {
+            FakeAiProvider.Script.Clear();
+            FakeAiProvider.Script.Enqueue(GoogleAnswer("A headline that is far too long for Google"));
+            FakeAiProvider.Script.Enqueue(GoogleAnswer("Play Ludo with friends"));
+            var res = await admin.PostAsJsonAsync($"/api/v1/publishing/products/{pid}/campaigns", new { platform = "Google", adAccountId = "123-456-7890", dailyBudget = 300m, days = 7, countries = "pk" });
+            Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
+            var draft = await LatestAsync(admin, pid);
+            var id = draft.GetProperty("id").GetGuid();
+            Assert.Equal("Google", draft.GetProperty("platform").GetString());
+            Assert.Equal("Play Ludo with friends", draft.GetProperty("ads")[0].GetProperty("headlines")[0].GetString());
+
+            var start = await admin.PostAsync($"/api/v1/publishing/products/{pid}/campaigns/{id}/start", null);
+            Assert.True(start.IsSuccessStatusCode, await start.Content.ReadAsStringAsync());
+            var sent = FakeGoogleAdsApi.Campaigns.Single(c => c.Headlines.Contains("Play Ludo with friends"));
+            Assert.Equal(30000, sent.DailyBudgetMinor); Assert.Equal("com.test.ludo", sent.PackageName); Assert.Equal("1234567890", sent.CustomerId);
+            Assert.Equal(sent.StartDate.AddDays(6), sent.EndDate);
+
+            string campaignId;
+            using (var scope = host.Services.CreateScope()) campaignId = scope.ServiceProvider.GetRequiredService<PublishingDbContext>().AdCampaigns.Single(c => c.Id == id).CampaignId;
+            FakeGoogleAdsApi.Results[campaignId] = new(210000, 5000, 100, 12);
+
+            // a pause that Google does not confirm must not be recorded as done
+            FakeGoogleAdsApi.FailStop = true;
+            using (var scope = host.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<CampaignSync>().RunAsync(default);
+            Assert.Equal("Active", (await LatestAsync(admin, pid)).GetProperty("status").GetString());
+
+            FakeGoogleAdsApi.FailStop = false;
+            using (var scope = host.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<CampaignSync>().RunAsync(default);
+            var done = await LatestAsync(admin, pid);
+            Assert.Equal("Completed", done.GetProperty("status").GetString()); Assert.Equal(12, done.GetProperty("conversions").GetInt64());
+            Assert.Contains(campaignId, FakeGoogleAdsApi.Stopped);
+        }
+        finally { FakeGoogleAdsApi.Configured = false; FakeGoogleAdsApi.FailStop = false; }
+    }
+
     [Fact]
     public async Task A_refusal_by_Meta_leaves_the_draft_with_the_reason()
     {

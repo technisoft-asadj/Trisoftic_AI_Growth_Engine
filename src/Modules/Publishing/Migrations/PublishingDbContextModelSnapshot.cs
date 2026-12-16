@@ -51,6 +51,9 @@ namespace TriSoftic.GrowthEngine.Modules.Publishing.Migrations
                     b.Property<long?>("Clicks")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("Conversions")
+                        .HasColumnType("bigint");
+
                     b.Property<decimal>("CostUsd")
                         .HasColumnType("numeric");
 
@@ -98,6 +101,13 @@ namespace TriSoftic.GrowthEngine.Modules.Publishing.Migrations
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("Meta");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid");

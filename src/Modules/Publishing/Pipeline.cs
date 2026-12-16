@@ -217,6 +217,7 @@ public sealed class PublishingScheduler(IServiceScopeFactory scopes, IClock cloc
                 await jobs.EnqueueAsync(new JobRequest(PullPageFiguresHandler.PullJob, "{}", IdempotencyKey: $"pagefigures:{t / 21600}"), stoppingToken);   // every 6 hours
                 await jobs.EnqueueAsync(new JobRequest(PullCommentsHandler.PullJob, "{}", IdempotencyKey: $"comments:{t / 1800}"), stoppingToken);   // every 30 minutes
                 await jobs.EnqueueAsync(new JobRequest(BoostHandler.BoostJob, "{}", IdempotencyKey: $"boost:{t / 1800}"), stoppingToken);   // every 30 minutes
+                await jobs.EnqueueAsync(new JobRequest(CampaignSyncHandler.SyncJob, "{}", IdempotencyKey: $"campaigns:{t / 600}"), stoppingToken);   // every 10 minutes: Google does not enforce a campaign's total itself
             }
             catch (Exception) when (!stoppingToken.IsCancellationRequested) { /* next minute */ }
             await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken).ConfigureAwait(false);

@@ -256,3 +256,28 @@ public sealed class FakeHolidayCalendar(TriSoftic.GrowthEngine.BuildingBlocks.Ab
     public Task<IReadOnlyList<TriSoftic.GrowthEngine.Modules.Planning.CalendarDay>> GetAsync(string country, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<TriSoftic.GrowthEngine.Modules.Planning.CalendarDay>>([new(DateOnly.FromDateTime(clock.UtcNow.UtcDateTime).AddDays(10), "Test Holiday")]);
 }
+
+public sealed class FakeGoogleAdsApi : TriSoftic.GrowthEngine.Modules.Publishing.IGoogleAdsApi
+{
+    public static volatile bool Configured;   // off unless a test turns it on
+    public static volatile bool FailStop;
+    public static readonly System.Collections.Concurrent.ConcurrentBag<TriSoftic.GrowthEngine.Modules.Publishing.GoogleCampaignRequest> Campaigns = [];
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TriSoftic.GrowthEngine.Modules.Publishing.GoogleCampaignResult> Results = new();
+    public static readonly System.Collections.Concurrent.ConcurrentBag<string> Stopped = [];
+    public bool IsConfigured => Configured;
+    public Task<(TriSoftic.GrowthEngine.Modules.Publishing.GoogleAccountInfo? Info, string? Error)> GetAccountAsync(string customerId, CancellationToken ct)
+        => Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.GoogleAccountInfo?)new TriSoftic.GrowthEngine.Modules.Publishing.GoogleAccountInfo("PKR", true, "Asia/Karachi"), (string?)null));
+    public Task<(TriSoftic.GrowthEngine.Modules.Publishing.GoogleCampaignIds? Ids, string? Error)> CreateAppCampaignAsync(TriSoftic.GrowthEngine.Modules.Publishing.GoogleCampaignRequest request, CancellationToken ct)
+    {
+        Campaigns.Add(request);
+        return Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.GoogleCampaignIds?)new TriSoftic.GrowthEngine.Modules.Publishing.GoogleCampaignIds(Random.Shared.NextInt64(1, long.MaxValue).ToString(), "g1"), (string?)null));
+    }
+    public Task<(TriSoftic.GrowthEngine.Modules.Publishing.GoogleCampaignResult? Result, string? Error)> GetResultAsync(string customerId, string campaignId, CancellationToken ct)
+        => Task.FromResult(((TriSoftic.GrowthEngine.Modules.Publishing.GoogleCampaignResult?)(Results.TryGetValue(campaignId, out var r) ? r : new(0, 0, 0, 0)), (string?)null));
+    public Task<string?> StopAsync(string customerId, string campaignId, CancellationToken ct)
+    {
+        if (FailStop) return Task.FromResult<string?>("Google is unavailable");
+        Stopped.Add(campaignId);
+        return Task.FromResult<string?>(null);
+    }
+}

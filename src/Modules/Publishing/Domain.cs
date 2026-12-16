@@ -227,6 +227,7 @@ public sealed class PublishingDbContext(DbContextOptions<PublishingDbContext> op
         b.Entity<AdCampaign>(e =>
         {
             e.ToTable("ad_campaigns"); e.HasKey(x => x.Id); e.Ignore(x => x.TotalMinor);
+            e.Property(x => x.Platform).HasMaxLength(10).HasDefaultValue(AdPlatforms.Meta);
             e.Property(x => x.AdAccountId).HasMaxLength(30); e.Property(x => x.Currency).HasMaxLength(10); e.Property(x => x.Countries).HasMaxLength(60); e.Property(x => x.LinkUrl).HasMaxLength(600);
             e.Property(x => x.Strategy).HasMaxLength(4000); e.Property(x => x.Status).HasMaxLength(20); e.Property(x => x.CampaignId).HasMaxLength(40); e.Property(x => x.AdSetId).HasMaxLength(40);
             e.Property(x => x.Note).HasMaxLength(2000); e.Property(x => x.Model).HasMaxLength(100);

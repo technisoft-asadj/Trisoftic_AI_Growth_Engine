@@ -408,29 +408,36 @@ function AdviceCard({ pid }: { pid: string }) {
   )
 }
 
-interface CampaignAdView { number: number; angle: string; headline: string; primaryText: string; description: string; imageAssetId: string | null; paused: boolean; spend: number; impressions: number; clicks: number }
-interface CampaignView { id: string; status: string; adAccountId: string; currency: string; dailyBudget: number; total: number; days: number; countries: string; strategy: string; spend: number | null; impressions: number | null; clicks: number | null; note: string | null; startsAt: string | null; endsAt: string | null; ads: CampaignAdView[] }
+interface CampaignAdView { headlines: string[]; descriptions: string[]; number: number; angle: string; headline: string; primaryText: string; description: string; imageAssetId: string | null; paused: boolean; spend: number; impressions: number; clicks: number }
+interface CampaignView { platform: string; conversions: number | null; id: string; status: string; adAccountId: string; currency: string; dailyBudget: number; total: number; days: number; countries: string; strategy: string; spend: number | null; impressions: number | null; clicks: number | null; note: string | null; startsAt: string | null; endsAt: string | null; ads: CampaignAdView[] }
 
 /** An AI-written campaign that sends people to the app's Google Play page. Writing it is free of ad spend; a person starts it. */
 function CampaignCard({ pid }: { pid: string }) {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['campaigns', pid], queryFn: () => api.get<{ configured: boolean; campaigns: CampaignView[] }>(`/api/v1/publishing/products/${pid}/campaigns`), refetchInterval: 60000 })
+  const q = useQuery({ queryKey: ['campaigns', pid], queryFn: () => api.get<{ configured: boolean; googleConfigured: boolean; campaigns: CampaignView[] }>(`/api/v1/publishing/products/${pid}/campaigns`), refetchInterval: 60000 })
   const refresh = () => void qc.invalidateQueries({ queryKey: ['campaigns', pid] })
-  const [account, setAccount] = useState(''); const [budget, setBudget] = useState('300'); const [days, setDays] = useState('7'); const [countries, setCountries] = useState('PK'); const [loaded, setLoaded] = useState(false)
+  const [account, setAccount] = useState(''); const [budget, setBudget] = useState('300'); const [days, setDays] = useState('7'); const [countries, setCountries] = useState('PK'); const [platform, setPlatform] = useState('Meta'); const [loaded, setLoaded] = useState(false)
   const d = q.data
   const last = d?.campaigns[0]
-  if (d && !loaded) { setLoaded(true); if (last) { setAccount(last.adAccountId); setBudget(String(last.dailyBudget)); setDays(String(last.days)); setCountries(last.countries) } }
-  const write = useMutation({ mutationFn: () => api.post(`/api/v1/publishing/products/${pid}/campaigns`, { adAccountId: account, dailyBudget: Number(budget), days: Number(days), countries }), onSuccess: refresh })
+  const google = platform === 'Google'
+  const choosePlatform = (p: string) => { const prev = d?.campaigns.find((c) => c.platform === p); setPlatform(p); setAccount(prev?.adAccountId ?? '') }
+  if (d && !loaded) { setLoaded(true); if (last) { setPlatform(last.platform); setAccount(last.adAccountId); setBudget(String(last.dailyBudget)); setDays(String(last.days)); setCountries(last.countries) } }
+  const write = useMutation({ mutationFn: () => api.post(`/api/v1/publishing/products/${pid}/campaigns`, { platform, adAccountId: account, dailyBudget: Number(budget), days: Number(days), countries }), onSuccess: refresh })
   const act = useMutation({ mutationFn: (v: { id: string; what: 'start' | 'stop' }) => api.post(`/api/v1/publishing/products/${pid}/campaigns/${v.id}/${v.what}`), onSettled: refresh })
   if (!d) return null
   const e = err(write.error ?? act.error)
   return (
     <div className="card">
       <h3>Download campaign</h3>
-      <p className="muted">The AI writes three ads from the verified profile and the past results, aimed at getting people to open the app on Google Play (Android phones only). Meta counts clicks, not installs: see installs in Play Console. Writing the ads spends nothing on advertising. Starting the campaign does, and Meta never spends more than the total. After two days, an ad clicked less than half as often as the best one is paused.</p>
-      {!d.configured && <p className="muted">Meta ad access is not set up on the server yet.</p>}
+      <p className="muted">The AI writes the ads from the verified profile and the past results, aimed at installs on Android phones. Writing them spends nothing on advertising. Starting a campaign does.</p>
+      {google
+        ? <p className="muted">Google places the ads on Search, Google Play, YouTube and other apps, and reports installs when its Play tracking is set up. Google only takes an average daily budget and may spend more than that on some days. This tool checks spend every 10 minutes and pauses the campaign at the total, but Google reports spend late, so the final amount can end up above it.</p>
+        : <p className="muted">Meta shows ads that open the app on Google Play. It counts clicks, not installs: see installs in Play Console. Meta never spends more than the total. After two days, an ad clicked less than half as often as the best one is paused.</p>}
+      {!google && !d.configured && <p className="muted">Meta ad access is not set up on the server yet.</p>}
+      {google && !d.googleConfigured && <p className="muted">Google Ads access is not set up on the server yet.</p>}
       <form onSubmit={(ev: FormEvent) => { ev.preventDefault(); write.mutate() }}>
-        <label>Meta ad account number<input value={account} onChange={(ev) => setAccount(ev.target.value)} placeholder="1234567890" /></label>
+        <label>Where to advertise<select value={platform} onChange={(ev) => choosePlatform(ev.target.value)}><option value="Meta">Meta (Facebook and Instagram)</option><option value="Google">Google Ads</option></select></label>
+        <label>{google ? 'Google Ads customer ID' : 'Meta ad account number'}<input value={account} onChange={(ev) => setAccount(ev.target.value)} placeholder={google ? '123-456-7890' : '1234567890'} /></label>
         <label>Daily budget (in the ad account's currency)<input type="number" min="0" step="1" value={budget} onChange={(ev) => setBudget(ev.target.value)} /></label>
         <label>Days (1 to 30)<input type="number" min="1" max="30" value={days} onChange={(ev) => setDays(ev.target.value)} /></label>
         <label>Countries (two-letter codes)<input value={countries} onChange={(ev) => setCountries(ev.target.value)} /></label>
@@ -439,19 +446,21 @@ function CampaignCard({ pid }: { pid: string }) {
       {e && <p className="error" role="alert">{e}</p>}
       {d.campaigns.map((c) => (
         <div key={c.id} style={{ marginTop: 16 }}>
-          <h4>{c.status} · {c.dailyBudget} {c.currency} a day for {c.days} day(s), at most {c.total} {c.currency} · {c.countries}</h4>
+          <h4>{c.platform} · {c.status} · {c.dailyBudget} {c.currency} a day for {c.days} day(s), {c.platform === 'Google' ? 'to be paused at' : 'at most'} {c.total} {c.currency} · {c.countries}</h4>
           <p className="muted">{c.strategy}</p>
-          {c.impressions != null && <p>Spent {c.spend ?? 0} {c.currency} · shown {c.impressions} times · {c.clicks} clicks to Google Play</p>}
+          {c.impressions != null && <p>Spent {c.spend ?? 0} {c.currency} · shown {c.impressions} times · {c.clicks} clicks{c.platform === 'Google' ? ` · ${c.conversions ?? 0} installs counted by Google` : ' to Google Play'}</p>}
           {c.note && <p className="error">{c.note}</p>}
           <ul style={{ listStyle: 'none', padding: 0 }}>
-            {c.ads.map((a) => (
+            {c.ads.map((a) => a.headlines.length > 0 ? (
+              <li key={a.number}><b>Headlines</b><br />{a.headlines.join(' · ')}<br /><b>Descriptions</b>{a.descriptions.map((t) => <span key={t}><br />{t}</span>)}</li>
+            ) : (
               <li key={a.number} style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
                 {a.imageAssetId && <img src={`/api/v1/assets/${a.imageAssetId}/content`} alt="" width={96} height={96} style={{ objectFit: 'cover' }} />}
                 <span><b>{a.headline}</b> <span className="muted">({a.angle}{a.paused ? ', paused' : ''})</span><br />{a.primaryText}<br /><span className="muted">{a.description}{a.impressions > 0 ? ` · shown ${a.impressions}, clicked ${a.clicks}` : ''}</span></span>
               </li>
             ))}
           </ul>
-          {c.status === 'Draft' && <button type="button" onClick={() => { if (window.confirm(`Start this campaign? Meta may spend up to ${c.total} ${c.currency}.`)) act.mutate({ id: c.id, what: 'start' }) }} disabled={act.isPending}>{act.isPending ? 'Starting…' : `Start (spends up to ${c.total} ${c.currency})`}</button>}
+          {c.status === 'Draft' && <button type="button" onClick={() => { if (window.confirm(c.platform === 'Google' ? `Start this campaign? Google will spend about ${c.dailyBudget} ${c.currency} a day, and more on some days. It is paused at ${c.total} ${c.currency}, but late reporting can take it above that.` : `Start this campaign? Meta may spend up to ${c.total} ${c.currency}.`)) act.mutate({ id: c.id, what: 'start' }) }} disabled={act.isPending}>{act.isPending ? 'Starting…' : c.platform === 'Google' ? `Start (budget ${c.total} ${c.currency})` : `Start (spends up to ${c.total} ${c.currency})`}</button>}
           {c.status === 'Active' && <button type="button" className="secondary" onClick={() => act.mutate({ id: c.id, what: 'stop' })} disabled={act.isPending}>Stop now</button>}
         </div>
       ))}

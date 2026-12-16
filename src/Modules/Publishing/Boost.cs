@@ -212,12 +212,21 @@ public sealed class BoostService(PublishingDbContext db, IMarketingApi api, IClo
     }
 }
 
-public sealed class BoostHandler(BoostService boosts, CampaignSync campaigns) : IJobHandler
+public sealed class BoostHandler(BoostService boosts) : IJobHandler
 {
     public const string BoostJob = "publishing.boost";
     public string Type => BoostJob;
     public PauseScope? PauseScope => BuildingBlocks.Abstractions.PauseScope.Publishing;   // the emergency pause stops new boosts from starting
-    public async Task HandleAsync(JobContext c, CancellationToken ct) { await campaigns.RunAsync(ct); await boosts.RunAsync(ct); }
+    public async Task HandleAsync(JobContext c, CancellationToken ct) => await boosts.RunAsync(ct);
+}
+
+/// <summary>Watches what campaigns spend. It has no pause scope on purpose: it can only reduce spend, and it is what holds a Google campaign to its total.</summary>
+public sealed class CampaignSyncHandler(CampaignSync campaigns) : IJobHandler
+{
+    public const string SyncJob = "publishing.campaigns";
+    public string Type => SyncJob;
+    public PauseScope? PauseScope => null;
+    public async Task HandleAsync(JobContext c, CancellationToken ct) => await campaigns.RunAsync(ct);
 }
 
 public static class BoostEndpoints
